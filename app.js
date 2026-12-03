@@ -536,19 +536,56 @@ function startWorkout(rid) {
 }
 
 /* Temporizador de descanso */
-let rest = null;
-function startRest(sec) {
-  stopRest(); rest = { end: Date.now() + sec * 1000 };
-  const el = document.createElement('div'); el.className = 'timer'; el.id = 'timer';
-  el.innerHTML = `<span class="mute small" style="color:inherit;opacity:.7">Descanso</span><span class="big num" id="tLeft"></span><button class="sm" data-a="restAdd">+15</button><button class="sm" data-a="restStop">Saltar</button>`;
-  document.body.appendChild(el);
-  const tick = () => { const l = Math.ceil((rest.end - Date.now()) / 1000);
-    if (l <= 0) { navigator.vibrate?.([200, 100, 200]); beep(); stopRest(); return; }
-    $('#tLeft').textContent = `${Math.floor(l / 60)}:${pad(l % 60)}`; };
-  tick(); rest.int = setInterval(tick, 250);
+let rest = null, actx = null, wake = null;
+// iPhone solo deja sonar si el audio se "desbloquea" con un toque: lo hacemos al marcar la serie
+function audioUnlock() {
+  try { if (navigator.audioSession) navigator.audioSession.type = 'transient';
+    actx ||= new (window.AudioContext || window.webkitAudioContext)(); if (actx.state !== 'running') actx.resume();
+    const s = actx.createBufferSource(); s.buffer = actx.createBuffer(1, 1, 22050); s.connect(actx.destination); s.start(0); } catch (e) {}
 }
-function stopRest() { if (rest) { clearInterval(rest.int); rest = null; } $('#timer')?.remove(); }
-function beep() { try { const a = new (window.AudioContext || window.webkitAudioContext)(), o = a.createOscillator(), g = a.createGain(); o.frequency.value = 880; o.connect(g); g.connect(a.destination); g.gain.setValueAtTime(.2, a.currentTime); o.start(); o.stop(a.currentTime + .35); } catch (e) {} }
+function tone(f, at, dur, vol) { const o = actx.createOscillator(), g = actx.createGain(), t = actx.currentTime + at; o.type = 'square'; o.frequency.value = f;
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + .01); g.gain.setValueAtTime(vol, t + dur - .03); g.gain.linearRampToValueAtTime(0, t + dur);
+  o.connect(g); g.connect(actx.destination); o.start(t); o.stop(t + dur); }
+function beep(final) { try { if (!actx) return; if (actx.state !== 'running') actx.resume();
+  if (final) { [0, .3, .6].forEach(t => tone(1046, t, .22, .35)); tone(1568, .9, .5, .35); } else tone(784, 0, .09, .2); } catch (e) {} }
+// Vibración: Android la tiene; en iPhone se intenta con el truco del interruptor (iOS 18+)
+let hapEl = null;
+function haptic() {
+  if (navigator.vibrate && navigator.vibrate([400, 150, 400, 150, 600])) return;
+  try { if (!hapEl) { hapEl = document.createElement('label'); hapEl.setAttribute('aria-hidden', 'true'); hapEl.style.cssText = 'position:fixed;left:-99px;top:0;opacity:0;pointer-events:none';
+      hapEl.innerHTML = '<input type="checkbox" switch>'; document.body.appendChild(hapEl); }
+    [0, 180, 360, 540, 720].forEach(t => setTimeout(() => hapEl.click(), t)); } catch (e) {}
+}
+async function keepAwake(on) { try { if (on && !wake && navigator.wakeLock) { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => wake = null); } else if (!on && wake) { await wake.release(); wake = null; } } catch (e) {} }
+function startRest(sec, keepEnd) {
+  stopRest(true); rest = { end: keepEnd || Date.now() + sec * 1000, last: null };
+  if (S.active) { S.active.restEnd = rest.end; save(); }
+  const el = document.createElement('div'); el.className = 'timer'; el.id = 'timer';
+  el.innerHTML = `<span class="mute small" style="color:inherit;opacity:.7" id="tLbl">Descanso</span><span class="big num" id="tLeft"></span><button class="sm" data-a="restSub" aria-label="Quitar 15 segundos">−15</button><button class="sm" data-a="restAdd" aria-label="Añadir 15 segundos">+15</button><button class="sm" data-a="restStop">Saltar</button>`;
+  document.body.appendChild(el); keepAwake(true);
+  rest.int = setInterval(restTick, 250); restTick();
+}
+function restTick() {
+  if (!rest) return; const l = Math.ceil((rest.end - Date.now()) / 1000);
+  if (l <= 0) return restDone();
+  if (l <= 3 && rest.last !== l) beep(false);
+  rest.last = l; const t = $('#tLeft'); if (t) t.textContent = `${Math.floor(l / 60)}:${pad(l % 60)}`;
+}
+function restDone() {
+  clearInterval(rest.int); rest = null; if (S.active) { delete S.active.restEnd; save(); }
+  beep(true); haptic();
+  const el = $('#timer'); if (!el) return;
+  el.classList.add('done'); el.innerHTML = `<span class="big nowrap" style="font-size:20px">Descanso terminado</span><button class="sm" data-a="restStop">OK</button>`;
+  setTimeout(() => { if (!rest) { $('#timer')?.remove(); keepAwake(false); } }, 6000);
+}
+function stopRest(restart) { if (rest) clearInterval(rest.int); rest = null; $('#timer')?.remove();
+  if (!restart) { if (S.active?.restEnd) { delete S.active.restEnd; save(); } keepAwake(false); } }
+// Al volver a la app (o si el iPhone la recargó), el descanso sigue donde iba
+function resumeRest() {
+  const e = S.active?.restEnd; if (!e || rest) return;
+  if (e > Date.now()) startRest(0, e); else { delete S.active.restEnd; save(); if (Date.now() - e < 10 * 60e3) toast('Tu descanso ya terminó'); }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (rest) { restTick(); if (wake === null) keepAwake(true); } else resumeRest(); } });
 
 /* Selector de ejercicios */
 function exPicker(onPick) {
@@ -888,7 +925,7 @@ VIEWS.ajustes = () => {
   <section class="card"><h3>Copia de seguridad</h3><p class="small mute">Tus datos se guardan solo en este móvil. Descarga una copia de vez en cuando.</p>
     <div class="grid2"><button data-a="export">Descargar copia</button><label class="btn" for="impF" style="cursor:pointer">Restaurar copia</label></div><input id="impF" type="file" accept="application/json,.json" hidden>
     <button class="ghost danger" style="width:100%;margin-top:10px" data-a="reset">Borrar todos los datos</button></section>
-  <p class="small mute" style="text-align:center">Forja <b>versión 18</b> · datos de alimentos de Open Food Facts (ODbL)</p>`;
+  <p class="small mute" style="text-align:center">Forja <b>versión 19</b> · datos de alimentos de Open Food Facts (ODbL)</p>`;
 };
 function suggest() {
   const p = S.profile, w = num(p.weight), bmr = 10 * w + 6.25 * num(p.height) - 5 * num(p.age) + (p.sex === 'h' ? 5 : -161);
@@ -968,7 +1005,7 @@ const ACT = {
   doneSet: b => { const it = S.active.items[+b.dataset.e], k = +b.dataset.s, s = it.sets[k], prevAll = lastSetsOf(it.exId, S.active.id), I = setInfo(it, k, prevAll);
     const before = s.wu ? null : it.sets.slice(0, k).filter(x => !x.wu).pop(), hasPrev = !s.wu && !!prevAll[k - it.sets.filter(x => x.wu).length];
     if (!s.done) { if (s.w === '') s.w = I.wPh || (before ? before.w : ''); if (s.r === '' && !hasPrev && before) s.r = before.r; if (s.r === '') s.r = I.rPh; if (s.w === '') s.w = '0'; }
-    s.done = !s.done; save(); render(); if (s.done) startRest(s.wu ? wuRest(it, k) : (it.rest || 90)); },
+    audioUnlock(); s.done = !s.done; save(); render(); if (s.done) startRest(s.wu ? wuRest(it, k) : (it.rest || 90)); },
   addSet: b => { const it = S.active.items[+b.dataset.e], l = it.sets.filter(x => !x.wu).pop(); it.sets.push({ w: l ? l.w : '', r: l ? l.r : '', done: false }); save(); render(); },
   delSet: b => { const st = S.active.items[+b.dataset.e].sets; if (st.filter(x => !x.wu).length > 1) st.pop(); save(); render(); },
   exMenu: b => { const e = +b.dataset.e; sheet(exOf(S.active.items[e].exId).name, `<div class="grid2"><button data-a="exMv" data-e="${e}" data-d="-1">↑ Subir</button><button data-a="exMv" data-e="${e}" data-d="1">↓ Bajar</button></div><button class="danger" style="width:100%;margin-top:10px" data-a="exDel" data-e="${e}">Quitar ejercicio</button>`); },
@@ -978,9 +1015,10 @@ const ACT = {
   exPick: b => exPickCb && exPickCb(b.dataset.id),
   finishWk: () => { const A = S.active; A.items.forEach(i => i.sets = i.sets.filter(s => s.done)); A.items = A.items.filter(i => i.sets.length);
     if (!A.items.length) return toast('Marca al menos una serie con ✓');
-    A.end = Date.now(); S.workouts.push(A); S.active = null; stopRest(); save(); toast('¡Entreno guardado!'); location.hash = 'entreno'; render(); },
+    A.end = Date.now(); delete A.restEnd; S.workouts.push(A); S.active = null; stopRest(); save(); toast('¡Entreno guardado!'); location.hash = 'entreno'; render(); },
   discardWk: b => { if (b.dataset.sure) { S.active = null; stopRest(); save(); render(); } else { b.dataset.sure = 1; b.textContent = 'Toca otra vez para descartar'; } },
-  restAdd: () => { if (rest) rest.end += 15000; },
+  restAdd: () => { audioUnlock(); if (rest) { rest.end += 15000; S.active && (S.active.restEnd = rest.end, save()); restTick(); } },
+  restSub: () => { audioUnlock(); if (rest) { rest.end -= 15000; S.active && (S.active.restEnd = rest.end, save()); restTick(); } },
   restStop: () => stopRest(),
   showWk: b => showWorkout(b.dataset.id),
   wkNav: b => { wkOff = Math.min(0, wkOff + +b.dataset.d); render(); },
@@ -1041,5 +1079,5 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet()
 /* Arranque */
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 document.addEventListener('visibilitychange', () => { if (!document.hidden && cur !== todayKey() && viewName() === 'hoy') { cur = todayKey(); render(); } });
-syncWarmups(); render();
+syncWarmups(); render(); resumeRest();
 }

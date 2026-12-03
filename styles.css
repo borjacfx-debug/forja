@@ -116,3 +116,7 @@ nav.tabs a.on{color:var(--fire)}
 .toast{position:fixed;top:calc(12px + var(--safe-t));left:50%;transform:translateX(-50%);z-index:40;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:14px;max-width:90vw}
 video.scan{width:100%;border-radius:12px;background:#000;max-height:260px;object-fit:cover}
 @media(max-width:420px){.hero{grid-template-columns:1fr}.ring{max-width:210px}}
+.timer.done{background:var(--ok);color:#fff;padding:8px 8px 8px 20px;animation:pulse .6s ease-in-out 4 alternate}
+.timer.done button{color:#fff;border-color:rgba(255,255,255,.5)}
+@keyframes pulse{to{transform:translateX(-50%) scale(1.08)}}
+@media (prefers-reduced-motion:reduce){.timer.done{animation:none}}
