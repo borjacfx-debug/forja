@@ -596,7 +596,6 @@ VIEWS.progreso = () => {
   const wk7 = S.workouts.filter(w => last7.includes(w.date));
   const bal7 = last7.filter(k => burnOf(k).resting && dayItems(k).length).map(k => eatenOf(k).kcal - burnOf(k).active - burnOf(k).resting);
   const prs = {}; S.workouts.forEach(w => w.items.forEach(it => it.sets.filter(s => s.done).forEach(s => { const v = e1rm(num(s.w), num(s.r)); if (v > (prs[it.exId]?.v || 0)) prs[it.exId] = { v, s, date: w.date }; })));
-  const wts = Object.entries(S.days).filter(([, d]) => d.weight).sort(([a], [b]) => a < b ? -1 : 1).slice(-30);
   afterRender.push(drawCharts);
   return `<section class="card"><h3>Últimos 7 días</h3><div class="grid2" style="margin-top:10px">
     <div><div class="mute small">Media comida <span class="small">(días apuntados)</span></div><div class="big" style="font-size:26px">${avg(k => eatenOf(k).kcal)} <span class="small mute">kcal</span></div></div>
@@ -604,17 +603,17 @@ VIEWS.progreso = () => {
     <div><div class="mute small">Entrenos</div><div class="big" style="font-size:26px">${wk7.length}</div></div>
     <div><div class="mute small">Balance medio real</div><div class="big" style="font-size:26px">${bal7.length ? (bal7.reduce((a, b) => a + b, 0) / bal7.length > 0 ? '+' : '') + r0(bal7.reduce((a, b) => a + b, 0) / bal7.length) : '—'}</div><div class="small mute">${bal7.length ? `≈ ${r1(bal7.reduce((a, b) => a + b, 0) / 7700)} kg en ${bal7.length} días` : 'Rellena kcal en reposo'}</div></div>
   </div></section>
+  <h2>Peso y medidas</h2>
+  ${bodyHtml()}
   <h2>Comido vs. objetivo (14 días)</h2>
   <section class="card"><div class="fig" id="chK"><svg></svg></div><div class="legend"><span><i class="dot" style="background:var(--food)"></i>Comido</span><span><i class="dot" style="background:var(--fire)"></i>Objetivo (base + Garmin)</span></div></section>
-  <h2>Peso</h2>
-  <section class="card"><form id="wF" class="row"><input id="wIn" type="number" step="0.1" inputmode="decimal" placeholder="Peso de hoy (kg)" value="${esc(dayOf(todayKey()).weight || '')}"><button class="pri">Guardar</button></form>
-    ${wts.length > 1 ? '<div class="fig" id="chW" style="height:160px;margin-top:10px"><svg></svg></div>' : '<p class="small mute">Registra tu peso varios días para ver la tendencia.</p>'}</section>
   <h2>Récords (1RM estimado)</h2>
   <section class="card">${(() => { const rows = Object.entries(prs).sort((a, b) => b[1].date.localeCompare(a[1].date)).map(([id, p]) => `<li><div class="t"><b>${esc(exOf(id).name)}</b><span>${r1(p.s.w)} kg × ${p.s.r} · ${esc(fmtDate(p.date))}</span></div><span class="num nowrap">${r1(p.v)} kg</span></li>`);
     return rows.length ? `<p class="small mute" style="margin-top:0">Los más recientes primero.</p><ul class="list">${rows.slice(0, 8).join('')}</ul>${rows.length > 8 ? `<details><summary class="small" style="padding:10px 0;cursor:pointer">Ver ${rows.length - 8} más</summary><ul class="list">${rows.slice(8).join('')}</ul></details>` : ''}` : '<ul class="list"><li class="empty">Completa entrenos para ver tus marcas.</li></ul>'; })()}</section>`;
 };
 afterRenderHook('progreso', () => {
   $('#wF')?.addEventListener('submit', e => { e.preventDefault(); const v = num($('#wIn').value); if (!v) return; dayOf(todayKey(), true).weight = v; S.profile.weight = v; save(); toast('Peso guardado'); render(); });
+  $('#mSel')?.addEventListener('change', e => { selM = e.target.value; drawW(); });
 });
 let chartRO = null;
 function drawCharts() {
@@ -632,9 +631,58 @@ function drawK() {
     + `<polyline fill="none" stroke="var(--fire)" stroke-width="2.5" points="${data.map((d, i) => `${pl + i * bw + bw / 2},${y(d.t)}`).join(' ')}"/>`
     + data.map((d, i) => (W < 520 ? i % 2 === 1 : true) ? `<text x="${pl + i * bw + bw / 2}" y="${H - 5}" text-anchor="middle" font-size="11" fill="var(--mute)">${dateOf(d.k).getDate()}</text>` : '').join('');
 }
+/* ===================== Peso y medidas ===================== */
+const METRICS = [['weight', 'Peso', 'kg'], ['grasa', '% grasa', '%'], ['cintura', 'Cintura', 'cm'], ['cadera', 'Cadera', 'cm'], ['pecho', 'Pecho', 'cm'], ['hombros', 'Hombros', 'cm'], ['brazo', 'Brazo (bíceps)', 'cm'], ['antebrazo', 'Antebrazo', 'cm'], ['muslo', 'Muslo', 'cm'], ['gemelo', 'Gemelo', 'cm'], ['cuello', 'Cuello', 'cm']];
+const mOf = (d, k) => k === 'weight' ? num(d?.weight) : num(d?.meas?.[k]);
+const series = k => Object.entries(S.days).filter(([, d]) => mOf(d, k)).sort(([a], [b]) => a < b ? -1 : 1).map(([day, d]) => ({ k: day, v: mOf(d, k) }));
+let selM = 'weight';
+function navyBF(sex, h, waist, neck, hip) {
+  if (!h || !waist || !neck || waist <= neck) return 0;
+  const v = sex === 'm' ? (hip ? 495 / (1.29579 - 0.35004 * Math.log10(waist + hip - neck) + 0.221 * Math.log10(h)) - 450 : 0)
+    : 495 / (1.0324 - 0.19077 * Math.log10(waist - neck) + 0.15456 * Math.log10(h)) - 450;
+  return v > 2 && v < 70 ? r1(v) : 0;
+}
+function bodyHtml() {
+  const have = METRICS.filter(([k]) => series(k).length);
+  if (!have.some(([k]) => k === selM)) selM = have[0]?.[0] || 'weight';
+  const tiles = have.map(([k, n, u]) => { const sr = series(k), last = sr[sr.length - 1], first = sr[0], d = r1(last.v - first.v);
+    return `<div><div class="mute small">${n}</div><div class="big" style="font-size:24px">${r1(last.v)} <span class="small mute">${u}</span></div><div class="small" style="color:${d === 0 ? 'var(--mute)' : 'var(--ink)'}">${sr.length > 1 ? `${d > 0 ? '+' : ''}${d} ${u} desde ${esc(fmtDate(first.k))}` : esc(fmtDate(last.k))}</div></div>`; }).join('');
+  const days = Object.entries(S.days).filter(([, d]) => d.weight || (d.meas && Object.values(d.meas).some(Boolean))).sort(([a], [b]) => a < b ? 1 : -1);
+  const sel = series(selM);
+  return `<section class="card">
+    <form id="wF" class="row"><input id="wIn" type="number" step="0.1" inputmode="decimal" placeholder="Peso de hoy (kg)" value="${esc(dayOf(todayKey()).weight || '')}"><button class="pri">Guardar</button></form>
+    <button style="width:100%;margin-top:8px" data-a="measure" data-k="${todayKey()}">+ Registrar medidas (cintura, brazo…)</button>
+    ${have.length ? `<div class="grid2" style="margin-top:14px">${tiles}</div>` : '<p class="small mute">Pésate y mídete cada semana o dos, por la mañana y en ayunas, para ver la tendencia.</p>'}
+    ${have.length ? `<label class="f" for="mSel">Gráfica</label><select id="mSel">${have.map(([k, n]) => `<option value="${k}" ${k === selM ? 'selected' : ''}>${n}</option>`).join('')}</select>
+      <div class="fig" id="chW" style="height:170px;margin-top:10px"><svg></svg></div>${sel.length > 1 ? '' : '<p class="small mute">Con dos registros o más verás la gráfica.</p>'}` : ''}
+    ${days.length ? `<details style="margin-top:10px"><summary class="small" style="padding:8px 0;cursor:pointer">Historial (${days.length})</summary><ul class="list">${days.slice(0, 60).map(([k, d]) => `<li><div class="t"><b>${esc(fmtDate(k))}</b><span>${METRICS.filter(([m]) => mOf(d, m)).map(([m, n, u]) => `${n} ${r1(mOf(d, m))}${u === '%' ? '%' : ''}`).join(' · ')}</span></div><button class="ghost icon" data-a="measure" data-k="${k}" aria-label="Editar">✎</button></li>`).join('')}</ul></details>` : ''}
+  </section>`;
+}
+function measureSheet(k) {
+  const d = dayOf(k), last = m => { const sr = series(m).filter(x => x.k < k); return sr.length ? r1(sr[sr.length - 1].v) : ''; };
+  sheet('Peso y medidas', `<form id="mF">
+    <label class="f">Fecha<input name="date" type="date" value="${k}" max="${todayKey()}" required></label>
+    <p class="small mute">Rellena solo lo que midas. En gris, tu última medida. Mide siempre en el mismo sitio: cintura a la altura del ombligo, brazo y muslo en la parte más ancha.</p>
+    <div class="grid2">${METRICS.map(([m, n, u]) => `<label class="f">${n} (${u})<input name="${m}" type="number" step="0.1" min="0" inputmode="decimal" value="${mOf(d, m) || ''}" placeholder="${last(m)}"></label>`).join('')}</div>
+    <p class="small" id="bfEst"></p>
+    <button class="pri" style="width:100%;margin-top:10px">Guardar</button>
+    ${d.weight || d.meas ? `<button type="button" class="ghost danger" style="width:100%;margin-top:6px" data-a="delMeasure" data-k="${k}">Borrar registro de este día</button>` : ''}</form>`, () => {
+      const f = $('#mF'), val = n => num(f[n].value) || num(f[n].placeholder);
+      const est = () => { const bf = navyBF(S.profile.sex, num(S.profile.height), val('cintura'), val('cuello'), val('cadera'));
+        $('#bfEst').innerHTML = bf ? `Estimación de % grasa con tus medidas (fórmula de la Marina de EE. UU.): <b>${bf} %</b> <button type="button" class="sm" id="bfUse">Usar</button>` : `<span class="mute">Con cintura, cuello${S.profile.sex === 'm' ? ', cadera' : ''} y tu altura (en Ajustes) te estimo el % de grasa.</span>`;
+        $('#bfUse')?.addEventListener('click', () => { f.grasa.value = bf; }); };
+      f.addEventListener('input', est); est();
+      f.addEventListener('submit', e => { e.preventDefault(); const day = f.date.value; if (!day) return;
+        const t = dayOf(day, true); t.meas = {}; METRICS.forEach(([m]) => { const v = num(f[m].value); if (m === 'weight') { if (v) t.weight = v; else delete t.weight; } else if (v) t.meas[m] = v; });
+        if (day !== k && S.days[k] && k !== day) { delete S.days[k].weight; delete S.days[k].meas; }
+        const sw = series('weight'); if (sw.length) S.profile.weight = sw[sw.length - 1].v;
+        save(); closeSheet(); render(); toast('Medidas guardadas'); });
+    });
+}
 function drawW() {
   const box = $('#chW'); if (!box) return; const svg = $('svg', box), W = box.clientWidth, H = box.clientHeight;
-  const pts = Object.entries(S.days).filter(([, d]) => d.weight).sort(([a], [b]) => a < b ? -1 : 1).slice(-30).map(([k, d]) => ({ k, v: d.weight }));
+  const pts = series(selM).slice(-60);
+  if (pts.length < 2) { svg.innerHTML = `<text x="${W / 2}" y="${H / 2}" text-anchor="middle" font-size="13" fill="var(--mute)">Hace falta otro registro</text>`; return; }
   const lo = Math.min(...pts.map(p => p.v)) - .5, hi = Math.max(...pts.map(p => p.v)) + .5, pl = 34, pb = 18;
   const x = i => pl + i / (pts.length - 1) * (W - pl - 10), y = v => 6 + (hi - v) / (hi - lo) * (H - pb - 6);
   svg.innerHTML = [lo, (lo + hi) / 2, hi].map(t => `<line x1="${pl}" x2="${W}" y1="${y(t)}" y2="${y(t)}" stroke="var(--line)"/><text x="${pl - 4}" y="${y(t) + 4}" text-anchor="end" font-size="11" fill="var(--mute)">${r1(t)}</text>`).join('')
@@ -747,6 +795,8 @@ const ACT = {
     let sched = 0; const week = {}; Object.entries(byDow).forEach(([d, c]) => { const [n, k] = Object.entries(c).sort((a, b) => b[1] - a[1])[0]; if (k >= 2) { const r = S.routines.filter(x => x.name === n).pop(); if (r) { week[d] = r.id; sched++; } } });
     if (sched) S.routineWeek = week; else Object.keys(S.routineWeek).forEach(d => { if (!S.routines.some(r => r.id === S.routineWeek[d])) delete S.routineWeek[d]; });
     save(); render(); toast(`${made} rutinas creadas${sched ? ` y ${sched} días asignados` : ''}`); },
+  measure: b => measureSheet(b.dataset.k),
+  delMeasure: b => { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Toca otra vez para borrar'; return; } const d = S.days[b.dataset.k]; if (d) { delete d.weight; delete d.meas; } save(); closeSheet(); render(); },
   wkToRt: b => { const r = routineFromWorkout(S.workouts.find(w => w.id === b.dataset.id)); closeSheet(); location.hash = 'entreno'; render(); toast(`Rutina “${r.name}” creada`); },
   editRt: b => routineEditor(b.dataset.id),
   rtMove: b => { const a = rtDraft.items, i = +b.dataset.n, t = i + +b.dataset.d; if (t >= 0 && t < a.length) [a[i], a[t]] = [a[t], a[i]]; drawRt(); },
