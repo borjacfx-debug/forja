@@ -34,7 +34,7 @@ const addDays = (k, n) => { const d = dateOf(k); d.setDate(d.getDate() + n); ret
 const r0 = n => Math.round(Number(n) || 0);
 const r1 = n => Math.round((Number(n) || 0) * 10) / 10;
 const num = v => { const n = parseFloat(String(v).replace(',', '.')); return isFinite(n) ? n : 0; };
-const fmtDate = k => { const d = dateOf(k); if (k === todayKey()) return 'Hoy'; if (k === addDays(todayKey(), -1)) return 'Ayer'; return `${DOW[d.getDay()].slice(0, 3)} ${d.getDate()}/${d.getMonth() + 1}`; };
+const fmtDate = k => { const d = dateOf(k); if (k === todayKey()) return 'Hoy'; if (k === addDays(todayKey(), -1)) return 'Ayer'; return `${DOW[d.getDay()].slice(0, 3)} ${d.getDate()}/${d.getMonth() + 1}${d.getFullYear() !== new Date().getFullYear() ? '/' + String(d.getFullYear()).slice(2) : ''}`; };
 const fmtDur = ms => { const m = Math.round(ms / 60000); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`; };
 let cur = todayKey();
 
@@ -404,7 +404,8 @@ VIEWS.entreno = () => {
   <section class="card"><ul class="list">${hist.map(w => `<li><div class="t"><b>${esc(w.name)}</b><span>${esc(fmtDate(w.date))} · ${fmtDur(w.end - w.start)} · ${w.items.reduce((a, i) => a + i.sets.filter(s => s.done).length, 0)} series · ${r0(volOf(w)).toLocaleString('es')} kg</span></div><button class="sm" data-a="showWk" data-id="${w.id}">Ver</button></li>`).join('') || '<li class="empty">Tus entrenos aparecerán aquí.</li>'}</ul>${S.workouts.length > 20 ? `<p class="small mute">Mostrando los 20 últimos de ${S.workouts.length}.</p>` : ''}</section>
   <h2>Traer tu historial de Hevy</h2>
   <section class="card"><p class="small mute" style="margin-top:0">En Hevy: <b>Perfil → ⚙ Ajustes → Exportar e importar datos → Exportar entrenamientos</b>. Te da un archivo .csv; súbelo aquí. Forja tendrá tus pesos anteriores y tus récords, y podrás convertir cualquier entreno en rutina.</p>
-    <label class="btn" for="hevyF" style="width:100%;cursor:pointer">Importar CSV de Hevy</label><input id="hevyF" type="file" accept=".csv,text/csv" hidden><p class="small mute" id="hevyMsg"></p></section>`;
+    <label class="btn" for="hevyF" style="width:100%;cursor:pointer">Importar CSV de Hevy</label><input id="hevyF" type="file" accept=".csv,text/csv" hidden><p class="small mute" id="hevyMsg"></p>
+    ${S.workouts.some(w => w.hevy) ? `<button style="width:100%;margin-top:8px" data-a="hevyRoutines">Crear mis rutinas a partir de Hevy</button><p class="small mute">Usa el último entreno de cada tipo (${esc([...new Set(S.workouts.filter(w => w.hevy).map(w => w.name))].join(', '))}) y elige tus días de la semana según cuándo sueles entrenar.</p>` : ''}</section>`;
 };
 function workoutView() {
   const A = S.active;
@@ -493,7 +494,21 @@ const HEVY = { 'bench press (barbell)': 'press-banca', 'bench press (dumbbell)':
   'overhead press (barbell)': 'press-militar', 'shoulder press (dumbbell)': 'press-hombro-manc', 'lateral raise (dumbbell)': 'elev-laterales', 'rear delt reverse fly (dumbbell)': 'pajaros', 'bicep curl (barbell)': 'curl-barra', 'bicep curl (dumbbell)': 'curl-manc',
   'hammer curl (dumbbell)': 'curl-martillo', 'triceps pushdown': 'triceps-polea', 'skullcrusher (barbell)': 'press-frances', 'squat (barbell)': 'sentadilla', 'goblet squat': 'sentadilla-goblet', 'leg press (machine)': 'prensa', 'lunge (dumbbell)': 'zancadas',
   'bulgarian split squat': 'bulgara', 'romanian deadlift (barbell)': 'rumano', 'leg extension (machine)': 'ext-cuadriceps', 'lying leg curl (machine)': 'curl-femoral', 'seated leg curl (machine)': 'curl-femoral', 'hip thrust (barbell)': 'hip-thrust',
-  'standing calf raise (machine)': 'gemelos', 'plank': 'plancha', 'cable crunch': 'crunch-polea', 'hanging leg raise': 'elev-piernas', 'ab wheel': 'rueda' };
+  'standing calf raise (machine)': 'gemelos', 'plank': 'plancha', 'cable crunch': 'crunch-polea', 'hanging leg raise': 'elev-piernas', 'ab wheel': 'rueda',
+  // Hevy exportado en español
+  'press de banca (barra)': 'press-banca', 'press de banca (mancuerna)': 'press-banca-manc', 'press de banca inclinado (mancuerna)': 'press-inclinado', 'cables cruzados': 'aperturas', 'fondos': 'fondos', 'flexiones': 'flexiones',
+  'dominadas': 'dominadas', 'jalon al pecho (cable)': 'jalon', 'remo inclinado (barra)': 'remo-barra', 'remo con mancuerna': 'remo-manc', 'remo sentado con agarre en v (cable)': 'remo-polea', 'peso muerto (barra)': 'peso-muerto', 'tiron a la cara': 'face-pull',
+  'press militar (barra)': 'press-militar', 'press de hombros (mancuerna)': 'press-hombro-manc', 'elevacion laterales (mancuerna)': 'elev-laterales', 'curl de biceps (barra)': 'curl-barra', 'curl de biceps (mancuerna)': 'curl-manc', 'curl martillo (mancuerna)': 'curl-martillo',
+  'triceps con polea': 'triceps-polea', 'sentadilla (barra)': 'sentadilla', 'press de piernas': 'prensa', 'sentadilla bulgara': 'bulgara', 'peso muerto rumano (barra)': 'rumano', 'extension de pierna': 'ext-cuadriceps', 'curl de pierna sentado': 'curl-femoral',
+  'curl de piernas acostado (maquina)': 'curl-femoral', 'empuje de caderas (barra)': 'hip-thrust', 'preacher curl (barbell)': 'x-curl-predicador', 'curl predicador (barra)': 'x-curl-predicador', 'plancha': 'plancha', 'abdominal corto (maquina)': 'crunch-polea' };
+function muscleGuess(n) {
+  n = normEx(n);
+  const R = [[/abdomin|tijera|levantamiento de piernas|plancha|crunch|core|plank/, 'Core'], [/tricep|press frances|skull|pushdown/, 'Tríceps'], [/curl de pierna|curl femoral|leg curl/, 'Pierna'], [/curl|bicep|predicador|preacher/, 'Bíceps'],
+    [/abduc|aduc|cadera|gluteo|patada|hip thrust/, 'Glúteo'], [/pierna|sentadilla|zancada|gemelo|hack|presa|squat|lunge|leg|calf/, 'Pierna'], [/remo|jalon|dorsal|dominada|espalda|row|pulldown|pull up|deadlift|peso muerto/, 'Espalda'], [/hombro|lateral|frontal|tiron a la cara|face pull|militar|shoulder|delt/, 'Hombro'],
+    [/pecho|banca|pec deck|mariposa|cruzado|apertura|fondos|flexion|bench|chest|fly|dip|push up/, 'Pecho']];
+  return (R.find(([r]) => r.test(n)) || [0, 'Otros'])[1];
+}
+const normEx = t => norm(t).replace(/\s+/g, ' ').trim();
 function parseCSV(t) {
   const rows = []; let row = [], f = '', q = false;
   for (let i = 0; i < t.length; i++) { const ch = t[i];
@@ -512,8 +527,9 @@ function parseHevyDate(t) {
 function importHevy(text) {
   const rows = parseCSV(text);
   if (!rows.length || !('exercise_title' in rows[0])) throw new Error('No parece un CSV de entrenamientos de Hevy.');
-  const byName = {}; S.exercises.forEach(x => byName[norm(x.name)] = x.id);
-  const exId = name => { const n = norm(name); let id = HEVY[n] || byName[n]; if (!id) { id = 'h-' + n.replace(/[^a-z0-9]+/g, '-').slice(0, 40); S.exercises.push({ id, name: name.trim(), muscle: 'De Hevy', equip: '' }); byName[n] = id; } return id; };
+  if (!S.exercises.some(x => x.id === 'x-curl-predicador')) S.exercises.push({ id: 'x-curl-predicador', name: 'Curl predicador (barra)', muscle: 'Bíceps', equip: 'Barra' });
+  const byName = {}; S.exercises.forEach(x => byName[normEx(x.name)] = x.id);
+  const exId = name => { const n = normEx(name); let id = HEVY[n] || byName[n]; if (!id) { id = 'h-' + n.replace(/[^a-z0-9]+/g, '-').slice(0, 40); S.exercises.push({ id, name: name.replace(/\s+/g, ' ').trim(), muscle: muscleGuess(name), equip: '' }); byName[n] = id; } return id; };
   const have = new Set(S.workouts.map(w => w.hevy).filter(Boolean)); const groups = new Map(), skipped = new Set();
   rows.forEach(r => { const key = r.title + '|' + r.start_time; if (have.has(key)) { skipped.add(key); return; } if (!groups.has(key)) groups.set(key, { r, rows: [] }); groups.get(key).rows.push(r); });
   let n = 0;
@@ -522,7 +538,9 @@ function importHevy(text) {
     const items = [];
     rows.forEach(x => { if (norm(x.set_type) === 'warmup') return; const id = exId(x.exercise_title); let it = items.find(i => i.exId === id); if (!it) items.push(it = { exId: id, reps: '', rest: 90, sets: [] });
       const w = x.weight_kg !== undefined && x.weight_kg !== '' ? num(x.weight_kg) : num(x.weight_lbs) * 0.4536;
-      it.sets.push({ w: String(r1(w)), r: String(num(x.reps) || num(x.duration_seconds)), done: true }); });
+      const reps = num(x.reps) || num(x.duration_seconds); if (!reps && !w) return;
+      it.sets.push({ w: String(r1(w)), r: reps ? String(reps) : '', done: true }); });
+    items.splice(0, items.length, ...items.filter(i => i.sets.length));
     if (!items.length) return;
     S.workouts.push({ id: uid(), hevy: key, name: r.title || 'Entreno Hevy', start, end, date: keyOf(new Date(start)), items }); n++;
   });
@@ -592,7 +610,8 @@ VIEWS.progreso = () => {
   <section class="card"><form id="wF" class="row"><input id="wIn" type="number" step="0.1" inputmode="decimal" placeholder="Peso de hoy (kg)" value="${esc(dayOf(todayKey()).weight || '')}"><button class="pri">Guardar</button></form>
     ${wts.length > 1 ? '<div class="fig" id="chW" style="height:160px;margin-top:10px"><svg></svg></div>' : '<p class="small mute">Registra tu peso varios días para ver la tendencia.</p>'}</section>
   <h2>Récords (1RM estimado)</h2>
-  <section class="card"><ul class="list">${Object.entries(prs).sort((a, b) => b[1].v - a[1].v).map(([id, p]) => `<li><div class="t"><b>${esc(exOf(id).name)}</b><span>${r1(p.s.w)} kg × ${p.s.r} · ${esc(fmtDate(p.date))}</span></div><span class="num nowrap">${r1(p.v)} kg</span></li>`).join('') || '<li class="empty">Completa entrenos para ver tus marcas.</li>'}</ul></section>`;
+  <section class="card">${(() => { const rows = Object.entries(prs).sort((a, b) => b[1].date.localeCompare(a[1].date)).map(([id, p]) => `<li><div class="t"><b>${esc(exOf(id).name)}</b><span>${r1(p.s.w)} kg × ${p.s.r} · ${esc(fmtDate(p.date))}</span></div><span class="num nowrap">${r1(p.v)} kg</span></li>`);
+    return rows.length ? `<p class="small mute" style="margin-top:0">Los más recientes primero.</p><ul class="list">${rows.slice(0, 8).join('')}</ul>${rows.length > 8 ? `<details><summary class="small" style="padding:10px 0;cursor:pointer">Ver ${rows.length - 8} más</summary><ul class="list">${rows.slice(8).join('')}</ul></details>` : ''}` : '<ul class="list"><li class="empty">Completa entrenos para ver tus marcas.</li></ul>'; })()}</section>`;
 };
 afterRenderHook('progreso', () => {
   $('#wF')?.addEventListener('submit', e => { e.preventDefault(); const v = num($('#wIn').value); if (!v) return; dayOf(todayKey(), true).weight = v; S.profile.weight = v; save(); toast('Peso guardado'); render(); });
@@ -717,6 +736,17 @@ const ACT = {
   restStop: () => stopRest(),
   showWk: b => showWorkout(b.dataset.id),
   delWk: b => { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Toca otra vez para borrar'; return; } S.workouts = S.workouts.filter(w => w.id !== b.dataset.id); save(); closeSheet(); render(); },
+  hevyRoutines: () => {
+    const hw = S.workouts.filter(w => w.hevy), counts = {}; hw.forEach(w => counts[w.name] = (counts[w.name] || 0) + 1);
+    const names = Object.keys(counts).filter(n => counts[n] >= 3); let made = 0;
+    if (names.length) S.routines = S.routines.filter(r => !['r-torso', 'r-pierna'].includes(r.id)); // fuera las rutinas de ejemplo
+    names.forEach(n => { if (S.routines.some(r => r.name === n)) return; const last3 = hw.filter(w => w.name === n).slice(-3); routineFromWorkout(last3.reduce((a, w) => w.items.length > a.items.length ? w : a)); made++; });
+    // días habituales: el día de la semana más frecuente de cada rutina en los últimos 90 días
+    const byDow = {};
+    hw.slice(-40).forEach(w => { if (!names.includes(w.name)) return; const d = new Date(w.start).getDay(); (byDow[d] ||= {})[w.name] = (byDow[d][w.name] || 0) + 1; });
+    let sched = 0; const week = {}; Object.entries(byDow).forEach(([d, c]) => { const [n, k] = Object.entries(c).sort((a, b) => b[1] - a[1])[0]; if (k >= 2) { const r = S.routines.filter(x => x.name === n).pop(); if (r) { week[d] = r.id; sched++; } } });
+    if (sched) S.routineWeek = week; else Object.keys(S.routineWeek).forEach(d => { if (!S.routines.some(r => r.id === S.routineWeek[d])) delete S.routineWeek[d]; });
+    save(); render(); toast(`${made} rutinas creadas${sched ? ` y ${sched} días asignados` : ''}`); },
   wkToRt: b => { const r = routineFromWorkout(S.workouts.find(w => w.id === b.dataset.id)); closeSheet(); location.hash = 'entreno'; render(); toast(`Rutina “${r.name}” creada`); },
   editRt: b => routineEditor(b.dataset.id),
   rtMove: b => { const a = rtDraft.items, i = +b.dataset.n, t = i + +b.dataset.d; if (t >= 0 && t < a.length) [a[i], a[t]] = [a[t], a[i]]; drawRt(); },
