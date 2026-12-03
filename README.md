@@ -12,20 +12,18 @@ Web app instalable (PWA) que junta:
 
 Los datos se guardan en el propio móvil (localStorage). Haz copias desde Ajustes → Descargar copia.
 
-## Ponerla en el móvil
+## Dónde está publicada
 
-Tiene que estar servida por **https** para poder instalarse. Lo más fácil:
+https://borjacfx-debug.github.io/forja/ (GitHub Pages, rama `gh-pages`).
+Para publicar cambios: `git push origin main main:gh-pages`.
 
-1. **Netlify Drop**: entra en https://app.netlify.com/drop y arrastra la carpeta `forja`. Te da una URL https.
-2. O **GitHub Pages**: sube la carpeta a un repo → Settings → Pages → rama `main`.
-
-Después abre la URL en el móvil:
+Instalar en el móvil:
 - **iPhone (Safari)**: Compartir → *Añadir a pantalla de inicio*.
 - **Android (Chrome)**: menú ⋮ → *Instalar app*.
 
 ## Probar en el ordenador
 
 ```bash
-cd forja && python3 -m http.server 8000
+python3 -m http.server 8000
 ```
 y abre http://localhost:8000
