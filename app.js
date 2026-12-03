@@ -412,13 +412,16 @@ function workoutView() {
   const sets = A.items.reduce((a, i) => a + i.sets.filter(s => s.done).length, 0);
   afterRender.push(tickClock);
   return `<div class="wkhead"><div class="row"><div class="grow"><h3>${esc(A.name)}</h3><div class="mute small"><span id="clock" class="num">0:00</span> · ${sets} series · ${r0(volOf(A))} kg</div></div><button class="pri" data-a="finishWk">Terminar</button></div></div>
-  ${A.items.map((it, e) => { const prev = lastSetsOf(it.exId, A.id); return `<section class="card ex"><div class="row"><div class="grow"><h3>${esc(exOf(it.exId).name)}</h3><div class="mute small">${it.reps ? 'Objetivo ' + esc(it.reps) + ' reps · ' : ''}descanso ${it.rest || 90} s</div></div><button class="ghost icon" data-a="exMenu" data-e="${e}" aria-label="Opciones">⋯</button></div>
+  ${A.note ? `<details class="card small"><summary style="cursor:pointer"><b>Notas de la sesión</b></summary><p style="margin:6px 0 0;white-space:pre-line">${esc(A.note)}</p></details>` : ''}
+  ${A.items.map((it, e) => { const prev = lastSetsOf(it.exId, A.id); return `<section class="card ex"><div class="row"><div class="grow"><h3>${esc(exOf(it.exId).name)}</h3><div class="mute small">${it.reps ? 'Objetivo ' + esc(it.reps) + ' reps · ' : ''}${it.rir ? 'RIR ' + esc(it.rir) + ' · ' : ''}descanso ${restTxt(it.rest || 90)}</div></div><button class="ghost icon" data-a="exMenu" data-e="${e}" aria-label="Opciones">⋯</button></div>
+    ${it.tech ? `<details class="small" style="margin-top:4px"><summary style="cursor:pointer;color:var(--mute)">Técnica</summary><p style="margin:6px 0 0">${esc(it.tech)}</p></details>` : ''}
     <table class="sets"><thead><tr><th>Serie</th><th>Anterior</th><th>kg</th><th>Reps</th><th></th></tr></thead><tbody>
     ${it.sets.map((s, k) => `<tr class="${s.done ? 'done' : ''}"><td class="num">${k + 1}</td><td class="prev">${prev[k] ? r1(prev[k].w) + '×' + prev[k].r : '—'}</td><td><input data-i="set" data-e="${e}" data-s="${k}" data-k="w" inputmode="decimal" value="${esc(s.w)}" placeholder="${prev[k] ? r1(prev[k].w) : ''}" aria-label="Kilos serie ${k + 1}"></td><td><input data-i="set" data-e="${e}" data-s="${k}" data-k="r" inputmode="numeric" value="${esc(s.r)}" placeholder="${prev[k] ? prev[k].r : esc(String(it.reps || '').split('-').pop())}" aria-label="Repeticiones serie ${k + 1}"></td><td><button class="chk" data-a="doneSet" data-e="${e}" data-s="${k}" aria-label="Serie hecha">✓</button></td></tr>`).join('')}
     </tbody></table><div class="row" style="margin-top:6px"><button class="sm grow" data-a="addSet" data-e="${e}">+ Serie</button>${it.sets.length > 1 ? `<button class="sm ghost" data-a="delSet" data-e="${e}">− Serie</button>` : ''}</div></section>`; }).join('')}
   <button style="width:100%" data-a="pickEx" data-for="active">+ Añadir ejercicio</button>
   <button class="ghost danger" style="width:100%;margin-top:10px" data-a="discardWk">Descartar entreno</button>`;
 }
+const restTxt = s => s >= 120 ? `${Math.floor(s / 60)}${s % 60 ? ':' + pad(s % 60) : ''} min` : `${s} s`;
 let clockInt = null;
 function tickClock() { clearInterval(clockInt); const f = () => { const el = $('#clock'); if (!el || !S.active) return clearInterval(clockInt); const s = Math.floor((Date.now() - S.active.start) / 1000); el.textContent = `${Math.floor(s / 60)}:${pad(s % 60)}`; }; f(); clockInt = setInterval(f, 1000); }
 
@@ -426,7 +429,7 @@ function startWorkout(rid) {
   if (S.active) { location.hash = 'entreno'; return toast('Ya tienes un entreno en marcha'); }
   const r = S.routines.find(x => x.id === rid);
   S.active = { id: uid(), routineId: rid || null, name: r ? r.name : 'Entreno libre', start: Date.now(), date: todayKey(),
-    items: r ? r.items.map(i => ({ exId: i.exId, reps: i.reps, rest: num(i.rest) || 90, sets: [...Array(Math.max(1, num(i.sets)))].map(() => ({ w: '', r: '', done: false })) })) : [] };
+    note: r?.note || '', items: r ? r.items.map(i => ({ exId: i.exId, reps: i.reps, rir: i.rir || '', tech: i.tech || '', rest: num(i.rest) || 90, sets: [...Array(Math.max(1, num(i.sets)))].map(() => ({ w: '', r: '', done: false })) })) : [] };
   save(); location.hash = 'entreno'; render();
 }
 
@@ -708,6 +711,8 @@ VIEWS.ajustes = () => {
     <label class="f">Carbohidratos (g)<input data-i="goal" data-k="c" type="number" inputmode="numeric" value="${esc(g.c)}"></label>
     <label class="f">Grasa (g)<input data-i="goal" data-k="f" type="number" inputmode="numeric" value="${esc(g.f)}"></label>
     <label class="f" style="grid-column:1/-1">Cuánto sumar de las calorías activas de Garmin<select data-i="goal" data-k="burnPct">${[100, 75, 50, 0].map(v => `<option value="${v}" ${num(g.burnPct) === v ? 'selected' : ''}>${v} %${v === 75 ? ' (prudente: los relojes suelen sobrestimar)' : v === 0 ? ' (no sumar)' : ''}</option>`).join('')}</select></label></div></section>
+  <section class="card"><h3>Importar plan</h3><p class="small mute">Carga un archivo de plan de Forja (rutinas, dieta semanal, objetivos). Se <b>añade</b> a lo que tienes: no borra tu historial, tus entrenos de Hevy ni tus medidas.</p>
+    <label class="btn" for="planF" style="width:100%;cursor:pointer">Importar archivo de plan</label><input id="planF" type="file" accept="application/json,.json" hidden><p class="small mute" id="planMsg"></p></section>
   <section class="card"><h3>Copia de seguridad</h3><p class="small mute">Tus datos se guardan solo en este móvil. Descarga una copia de vez en cuando.</p>
     <div class="grid2"><button data-a="export">Descargar copia</button><label class="btn" for="impF" style="cursor:pointer">Restaurar copia</label></div><input id="impF" type="file" accept="application/json,.json" hidden>
     <button class="ghost danger" style="width:100%;margin-top:10px" data-a="reset">Borrar todos los datos</button></section>
@@ -719,7 +724,28 @@ function suggest() {
   const pr = Math.round(w * (p.goal === 'perder' ? 2.2 : 1.8)), f = Math.round(w * .9), c = Math.max(0, Math.round((kcal - pr * 4 - f * 9) / 4));
   return { kcal, p: pr, c, f };
 }
+function importPlan(d) {
+  if (!d || d.forja !== 'plan') throw new Error('Ese archivo no es un plan de Forja.');
+  const map = {};
+  (d.exercises || []).forEach(x => {
+    if (S.exercises.some(e => e.id === x.id)) return map[x.id] = x.id;
+    const names = [x.name, ...(x.alias || [])].map(normEx), ex = S.exercises.find(e => names.includes(normEx(e.name)));
+    if (ex) map[x.id] = ex.id; else { S.exercises.push({ id: x.id, name: x.name, muscle: x.muscle || muscleGuess(x.name), equip: x.equip || '' }); map[x.id] = x.id; }
+  });
+  (d.routines || []).forEach(r => { r = { ...r, items: r.items.map(i => ({ ...i, exId: map[i.exId] || i.exId })) };
+    const i = S.routines.findIndex(x => x.id === r.id); if (i >= 0) S.routines[i] = r; else S.routines.push(r); });
+  if (d.routineWeek) S.routineWeek = { ...d.routineWeek };
+  Object.assign(S.foods, d.foods || {});
+  (d.plans || []).forEach(p => { const i = S.plans.findIndex(x => x.id === p.id); if (i >= 0) S.plans[i] = p; else S.plans.push(p); });
+  if (d.planWeek) S.planWeek = { ...d.planWeek };
+  if (d.goals) Object.assign(S.goals, d.goals);
+  if (d.profile) Object.assign(S.profile, d.profile);
+  save();
+  return `${(d.routines || []).length} rutinas y ${(d.plans || []).length} días de dieta cargados`;
+}
 afterRenderHook('ajustes', () => {
+  $('#planF')?.addEventListener('change', async e => { const file = e.target.files[0]; if (!file) return;
+    try { const msg = importPlan(JSON.parse(await file.text())); toast(msg); location.hash = 'hoy'; } catch (err) { $('#planMsg').textContent = err.message || 'No se pudo leer el archivo.'; } });
   $('#impF')?.addEventListener('change', async e => { const file = e.target.files[0]; if (!file) return;
     try { const d = JSON.parse(await file.text()); if (!d || !d.days) throw 0; S = Object.assign(fresh(), d); save(); toast('Copia restaurada'); render(); } catch (err) { toast('Ese archivo no es una copia válida de Forja'); } });
 });
