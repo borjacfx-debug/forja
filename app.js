@@ -694,6 +694,71 @@ afterRenderHook('garmin', () => {
 function afterRenderHook(view, fn) { const orig = VIEWS[view]; VIEWS[view] = () => { afterRender.push(fn); return orig(); }; }
 
 /* ===================== Vista: Progreso ===================== */
+/* ===================== Entreno semana a semana ===================== */
+let wkOff = 0; // 0 = esta semana, -1 = la anterior...
+const MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+const monOf = k => addDays(k, -((dateOf(k).getDay() + 6) % 7));
+const effOf = it => it.sets.filter(s => s.done && !s.wu);
+const kgTxt = n => String(r1(n)).replace('.', ',');
+const wkLabel = m => { const a = dateOf(m), b = dateOf(addDays(m, 6)); return a.getMonth() === b.getMonth() ? `${a.getDate()}–${b.getDate()} ${MES[b.getMonth()]}` : `${a.getDate()} ${MES[a.getMonth()]} – ${b.getDate()} ${MES[b.getMonth()]}`; };
+// Mejor serie: la de más peso; a igual peso, la de más reps
+const bestOf = sets => sets.reduce((a, s) => !a || num(s.w) > num(a.w) || (num(s.w) === num(a.w) && num(s.r) > num(a.r)) ? s : a, null);
+// Por ejercicio y semana: series de cada sesión y mejor serie
+function weekData(mon) {
+  const end = addDays(mon, 6), ws = S.workouts.filter(w => w.date >= mon && w.date <= end).sort((a, b) => a.start - b.start), ex = new Map();
+  ws.forEach(w => w.items.forEach(it => { const e = effOf(it); if (!e.length) return;
+    if (!ex.has(it.exId)) ex.set(it.exId, { sess: [], all: [] }); const x = ex.get(it.exId); x.sess.push({ date: w.date, sets: e }); x.all.push(...e); }));
+  ex.forEach(x => x.best = bestOf(x.all));
+  return { ws, ex, sets: ws.reduce((a, w) => a + w.items.reduce((b, it) => b + effOf(it).length, 0), 0), vol: ws.reduce((a, w) => a + volOf(w), 0) };
+}
+// Lo último que hiciste de un ejercicio antes de esa semana
+function prevWeekOf(exId, mon) {
+  const ws = S.workouts.filter(w => w.date < mon && w.items.some(it => it.exId === exId && effOf(it).length)).sort((a, b) => b.start - a.start);
+  if (!ws.length) return null; const m = monOf(ws[0].date); return { mon: m, x: weekData(m).ex.get(exId) };
+}
+function cmpBest(b, p) {
+  if (!p) return { c: 'new', t: 'primera vez' };
+  const dw = num(b.w) - num(p.w), dr = num(b.r) - num(p.r);
+  if (dw > 0) return { c: 'up', t: `↑ +${kgTxt(dw)} kg` };
+  if (dw < 0) return { c: 'down', t: `↓ ${kgTxt(dw)} kg` };
+  if (dr > 0) return { c: 'up', t: `↑ +${dr} ${dr === 1 ? 'rep' : 'reps'}` };
+  if (dr < 0) return { c: 'down', t: `↓ ${dr} ${dr === -1 ? 'rep' : 'reps'}` };
+  return { c: 'same', t: '= igual' };
+}
+const CMP_COL = { up: 'var(--ok)', down: '#d23b2b', same: 'var(--mute)', new: 'var(--mute)' };
+const setsTxt = sets => sets.map(s => `${kgTxt(s.w)}×${s.r}`).join(' · ');
+// Cambio respecto a la semana anterior: en número (entrenos, series) o en % (volumen)
+const diffTxt = (a, b, pct) => { if (!b) return ''; const d = pct ? Math.round((a - b) / b * 100) : a - b;
+  return `<span class="small" style="color:${d > 0 ? 'var(--ok)' : d < 0 ? '#d23b2b' : 'var(--mute)'}">${d > 0 ? '▲ +' : d < 0 ? '▼ ' : '= '}${d}${pct ? ' %' : ''}</span>`; };
+function weekHtml() {
+  const mon = addDays(monOf(todayKey()), wkOff * 7), cur = weekData(mon), prv = weekData(addDays(mon, -7));
+  const rows = [...cur.ex].map(([id, x]) => { const p = prevWeekOf(id, mon); return { id, x, p, c: cmpBest(x.best, p?.x.best) }; });
+  const n = c => rows.filter(r => r.c.c === c).length;
+  const head = `<div class="row" style="gap:6px"><button class="icon" data-a="wkNav" data-d="-1" aria-label="Semana anterior">‹</button>
+    <div class="grow" style="text-align:center"><b>${wkOff === 0 ? 'Esta semana' : wkOff === -1 ? 'Semana pasada' : 'Semana'}</b><div class="small mute">${wkLabel(mon)}</div></div>
+    <button class="icon" data-a="wkNav" data-d="1" aria-label="Semana siguiente" ${wkOff >= 0 ? 'disabled' : ''}>›</button></div>`;
+  if (!cur.ws.length) return `<section class="card">${head}<p class="empty" style="text-align:center">No hay entrenos terminados esta semana.</p></section>`;
+  return `<section class="card">${head}
+    <div class="grid3" style="margin-top:12px;text-align:center">
+      <div><div class="big" style="font-size:24px">${cur.ws.length}</div><div class="small mute">entrenos</div>${diffTxt(cur.ws.length, prv.ws.length)}</div>
+      <div><div class="big" style="font-size:24px">${cur.sets}</div><div class="small mute">series</div>${diffTxt(cur.sets, prv.sets)}</div>
+      <div><div class="big" style="font-size:24px">${(r0(cur.vol / 100) / 10).toLocaleString('es')}<span class="small mute"> t</span></div><div class="small mute">volumen</div>${diffTxt(cur.vol, prv.vol, true)}</div></div>
+    ${prv.ws.length ? '<p class="small mute" style="text-align:center;margin:4px 0 0">▲▼ respecto a la semana anterior</p>' : ''}
+    <p style="margin:12px 0 4px;text-align:center"><b style="color:var(--ok)">${n('up')} suben</b> · <b>${n('same')} igual</b> · <b style="color:#d23b2b">${n('down')} bajan</b>${n('new') ? ` · <span class="mute">${n('new')} nuevos</span>` : ''}</p>
+    <ul class="list">${rows.map(r => `<li data-a="exHist" data-id="${r.id}" style="cursor:pointer"><div class="t"><b>${esc(exOf(r.id).name)}</b>
+      ${r.x.sess.map(s => `<span style="display:block">${r.x.sess.length > 1 ? DOW[dateOf(s.date).getDay()].slice(0, 3) + ': ' : ''}${setsTxt(s.sets)}</span>`).join('')}
+      ${r.p ? `<span style="display:block">Antes (${esc(fmtDate(r.p.x.sess.at(-1).date))}): ${kgTxt(r.p.x.best.w)}×${r.p.x.best.r}</span>` : ''}</div>
+      <span class="nowrap small" style="font-weight:600;color:${CMP_COL[r.c.c]}">${r.c.t}</span></li>`).join('')}</ul>
+    <p class="small mute" style="margin:6px 0 0">Se compara tu mejor serie (más peso; a igual peso, más reps) con la última vez que hiciste el ejercicio. Toca uno para ver su evolución.</p></section>`;
+}
+function exHistSheet(id) {
+  const weeks = [...new Set(S.workouts.filter(w => w.items.some(it => it.exId === id && effOf(it).length)).map(w => monOf(w.date)))].sort().reverse().slice(0, 16);
+  const rows = weeks.map((m, i) => { const x = weekData(m).ex.get(id), p = weeks[i + 1] ? weekData(weeks[i + 1]).ex.get(id) : null; return { m, x, c: cmpBest(x.best, p?.best) }; });
+  sheet(exOf(id).name, rows.length ? `<p class="small mute" style="margin-top:0">Semana a semana (las últimas ${rows.length}). Mejor serie y todas las series efectivas.</p>
+    <ul class="list">${rows.map(r => `<li><div class="t"><b>${wkLabel(r.m)} · ${kgTxt(r.x.best.w)} kg × ${r.x.best.r}</b>${r.x.sess.map(s => `<span style="display:block">${DOW[dateOf(s.date).getDay()].slice(0, 3)}: ${setsTxt(s.sets)}</span>`).join('')}</div>
+    <span class="nowrap small" style="font-weight:600;color:${CMP_COL[r.c.c]}">${r.c.c === 'new' ? '' : r.c.t}</span></li>`).join('')}</ul>` : '<p class="empty">Sin datos todavía.</p>');
+}
+
 VIEWS.progreso = () => {
   const days = [...Array(14)].map((_, i) => addDays(todayKey(), i - 13));
   const last7 = days.slice(7);
@@ -708,6 +773,8 @@ VIEWS.progreso = () => {
     <div><div class="mute small">Entrenos</div><div class="big" style="font-size:26px">${wk7.length}</div></div>
     <div><div class="mute small">Balance medio real</div><div class="big" style="font-size:26px">${bal7.length ? (bal7.reduce((a, b) => a + b, 0) / bal7.length > 0 ? '+' : '') + r0(bal7.reduce((a, b) => a + b, 0) / bal7.length) : '—'}</div><div class="small mute">${bal7.length ? `≈ ${r1(bal7.reduce((a, b) => a + b, 0) / 7700)} kg en ${bal7.length} días` : 'Rellena kcal en reposo'}</div></div>
   </div></section>
+  <h2>Entreno semana a semana</h2>
+  ${weekHtml()}
   <h2>Peso y medidas</h2>
   ${bodyHtml()}
   <h2>Comido vs. objetivo (14 días)</h2>
@@ -821,7 +888,7 @@ VIEWS.ajustes = () => {
   <section class="card"><h3>Copia de seguridad</h3><p class="small mute">Tus datos se guardan solo en este móvil. Descarga una copia de vez en cuando.</p>
     <div class="grid2"><button data-a="export">Descargar copia</button><label class="btn" for="impF" style="cursor:pointer">Restaurar copia</label></div><input id="impF" type="file" accept="application/json,.json" hidden>
     <button class="ghost danger" style="width:100%;margin-top:10px" data-a="reset">Borrar todos los datos</button></section>
-  <p class="small mute" style="text-align:center">Forja <b>versión 17</b> · datos de alimentos de Open Food Facts (ODbL)</p>`;
+  <p class="small mute" style="text-align:center">Forja <b>versión 18</b> · datos de alimentos de Open Food Facts (ODbL)</p>`;
 };
 function suggest() {
   const p = S.profile, w = num(p.weight), bmr = 10 * w + 6.25 * num(p.height) - 5 * num(p.age) + (p.sex === 'h' ? 5 : -161);
@@ -916,6 +983,8 @@ const ACT = {
   restAdd: () => { if (rest) rest.end += 15000; },
   restStop: () => stopRest(),
   showWk: b => showWorkout(b.dataset.id),
+  wkNav: b => { wkOff = Math.min(0, wkOff + +b.dataset.d); render(); },
+  exHist: b => exHistSheet(b.dataset.id),
   delWk: b => { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Toca otra vez para borrar'; return; } S.workouts = S.workouts.filter(w => w.id !== b.dataset.id); save(); closeSheet(); render(); },
   hevyRoutines: () => {
     const hw = S.workouts.filter(w => w.hevy), counts = {}; hw.forEach(w => counts[w.name] = (counts[w.name] || 0) + 1);
