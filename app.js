@@ -456,13 +456,48 @@ function setInfo(it, k, prev) {
   const m = k - nwu, p = prev[m];
   return { wu: false, label: String(m + 1), prevTxt: p ? r1(p.w) + '×' + p.r : '—', wPh: p ? String(r1(p.w)) : '', rPh: p ? String(p.r) : String(it.reps || '').split('-').pop() };
 }
+/* Recordatorio de doble progresión (arriba de cada entreno) */
+const PROG_HTML = `<details class="card small prog" open><summary style="cursor:pointer"><b>Cómo progresar</b> <span class="mute">· doble progresión</span></summary>
+  <ul style="margin:8px 0 0;padding-left:18px;display:grid;gap:4px">
+    <li>Trabaja <b>dentro del rango</b> (p. ej. 8–12). Las reps pueden bajar de una serie a otra: <b>10/9/8</b> es un entreno perfecto.</li>
+    <li><b>Para la serie al llegar al RIR</b> indicado, aunque sea en 6, 8 o 10 reps. No pares en 8 o 10 por costumbre si aún te queda mucha fuerza.</li>
+    <li>¿Haces 10 y podrías hacer 4 más? <b>Sigue hasta el RIR</b> y sube el peso en la siguiente serie o sesión.</li>
+    <li>¿No llegas al mínimo del rango con el RIR? <b>Baja el peso.</b></li>
+    <li><b>Sube peso</b> cuando hagas el máximo del rango en todas las series respetando el RIR (12/12/12). Al subir, es normal volver a 9/8/8.</li>
+  </ul>
+  <div class="scroll" style="margin-top:8px"><table class="sets" style="min-width:320px"><tbody>
+    <tr><td class="mute">S1 · 25 kg</td><td>10</td><td>9</td><td>8</td></tr>
+    <tr><td class="mute">S2 · 25 kg</td><td>11</td><td>10</td><td>9</td></tr>
+    <tr><td class="mute">S3 · 25 kg</td><td>12</td><td>11</td><td>10</td></tr>
+    <tr><td class="mute">S4 · 25 kg</td><td><b>12</b></td><td><b>12</b></td><td><b>12</b></td></tr>
+    <tr><td style="color:var(--ok)">S5 · 27,5 kg ↑</td><td>9</td><td>8</td><td>8</td></tr>
+  </tbody></table></div>
+  <button class="ghost sm" data-a="hideProg" style="margin-top:6px">No mostrar más</button>
+</details>`;
+const topOf = reps => { const m = String(reps || '').match(/(\d+)\s*$/) || String(reps || '').match(/-(\d+)/); return m ? +m[1] : 0; };
+function stepFor(exId) {
+  const n = norm(exOf(exId).name);
+  if (/mancuerna/.test(n)) return '+1–2 kg por mancuerna';
+  if (/rumano|peso muerto/.test(n)) return '+2,5–5 kg';
+  if (/barra|banca|hip thrust|predicador/.test(n)) return '+1–2,5 kg';
+  return 'el menor salto de la máquina';
+}
+function progHint(it, prev) {
+  const top = topOf(it.reps), eff = it.sets.filter(s => !s.wu).length;
+  if (!top || !prev.length) return '';
+  if (prev.length < eff) return '';
+  if (prev.slice(0, eff).every(s => num(s.r) >= top))
+    return `<div class="small" style="color:var(--ok);font-weight:600;margin-top:2px">↑ La última vez hiciste ${top} en todas: sube peso (${stepFor(it.exId)})</div>`;
+  return '';
+}
 function workoutView() {
   const A = S.active;
   const sets = A.items.reduce((a, i) => a + i.sets.filter(s => s.done && !s.wu).length, 0);
   afterRender.push(tickClock);
   return `<div class="wkhead"><div class="row"><div class="grow"><h3>${esc(A.name)}</h3><div class="mute small"><span id="clock" class="num">0:00</span> · ${sets} ${sets === 1 ? 'serie' : 'series'} · ${r0(volOf(A))} kg</div></div><button class="pri" data-a="finishWk">Terminar</button></div></div>
+  ${S.showProg === false ? '' : PROG_HTML}
   ${A.note ? `<details class="card small"><summary style="cursor:pointer"><b>Notas de la sesión</b></summary><p style="margin:6px 0 0;white-space:pre-line">${esc(A.note)}</p></details>` : ''}
-  ${A.items.map((it, e) => { const prev = lastSetsOf(it.exId, A.id); return `<section class="card ex"><div class="row"><div class="grow"><h3>${esc(exOf(it.exId).name)}</h3><div class="mute small">${it.reps ? 'Objetivo ' + esc(it.reps) + ' reps · ' : ''}${it.rir ? 'RIR ' + esc(it.rir) + ' · ' : ''}descanso ${restTxt(it.rest || 90)}</div></div><button class="ghost icon" data-a="exMenu" data-e="${e}" aria-label="Opciones">⋯</button></div>
+  ${A.items.map((it, e) => { const prev = lastSetsOf(it.exId, A.id); return `<section class="card ex"><div class="row"><div class="grow"><h3>${esc(exOf(it.exId).name)}</h3><div class="mute small">${it.reps ? 'Objetivo ' + esc(it.reps) + ' reps · ' : ''}${it.rir ? 'RIR ' + esc(it.rir) + ' · ' : ''}descanso ${restTxt(it.rest || 90)}</div>${progHint(it, prev)}</div><button class="ghost icon" data-a="exMenu" data-e="${e}" aria-label="Opciones">⋯</button></div>
     ${it.tech ? `<details class="small" style="margin-top:4px"><summary style="cursor:pointer;color:var(--mute)">Técnica</summary><p style="margin:6px 0 0">${esc(it.tech)}</p></details>` : ''}
     ${it.sets.some(x => x.wu) ? '<p class="small mute" style="margin:6px 0 0">C1 y C2 son de aproximación: no cuentan como series.</p>' : ''}
     <table class="sets"><thead><tr><th>Serie</th><th>Anterior</th><th>kg</th><th>Reps</th><th></th></tr></thead><tbody>
@@ -762,13 +797,14 @@ VIEWS.ajustes = () => {
     <label class="f">Grasa (g)<input data-i="goal" data-k="f" type="number" inputmode="numeric" value="${esc(g.f)}"></label>
     <label class="f" style="grid-column:1/-1">Cuánto sumar de las calorías activas de Garmin<select data-i="goal" data-k="burnPct">${[100, 75, 50, 0].map(v => `<option value="${v}" ${num(g.burnPct) === v ? 'selected' : ''}>${v} %${v === 75 ? ' (prudente: los relojes suelen sobrestimar)' : v === 0 ? ' (no sumar)' : ''}</option>`).join('')}</select></label>
     <label class="f" style="grid-column:1/-1">Series de aproximación (calentamiento) por ejercicio<select data-i="warmups">${[0, 1, 2, 3].map(v => `<option value="${v}" ${num(S.warmups) === v ? 'selected' : ''}>${v ? v + (v === 2 ? ' (≈50 % y 75 % del peso)' : '') : 'Ninguna'}</option>`).join('')}</select></label>
+    <label class="f" style="grid-column:1/-1">Recordatorio «Cómo progresar» al entrenar<select data-i="showProg"><option value="1" ${S.showProg !== false ? 'selected' : ''}>Mostrar</option><option value="0" ${S.showProg === false ? 'selected' : ''}>Ocultar</option></select></label>
     <label class="f" style="grid-column:1/-1">Supermercado preferido (sus productos salen primero al buscar)<select data-i="store"><option value="">Ninguno</option>${Object.entries(STORES).map(([k, v]) => `<option value="${k}" ${S.store === k ? 'selected' : ''}>${v.name}</option>`).join('')}</select></label></div></section>
   <section class="card"><h3>Importar plan</h3><p class="small mute">Carga un archivo de plan de Forja (rutinas, dieta semanal, objetivos). Se <b>añade</b> a lo que tienes: no borra tu historial, tus entrenos de Hevy ni tus medidas.</p>
     <label class="btn" for="planF" style="width:100%;cursor:pointer">Importar archivo de plan</label><input id="planF" type="file" accept="application/json,.json" hidden><p class="small mute" id="planMsg"></p></section>
   <section class="card"><h3>Copia de seguridad</h3><p class="small mute">Tus datos se guardan solo en este móvil. Descarga una copia de vez en cuando.</p>
     <div class="grid2"><button data-a="export">Descargar copia</button><label class="btn" for="impF" style="cursor:pointer">Restaurar copia</label></div><input id="impF" type="file" accept="application/json,.json" hidden>
     <button class="ghost danger" style="width:100%;margin-top:10px" data-a="reset">Borrar todos los datos</button></section>
-  <p class="small mute" style="text-align:center">Forja <b>versión 12</b> · datos de alimentos de Open Food Facts (ODbL)</p>`;
+  <p class="small mute" style="text-align:center">Forja <b>versión 13</b> · datos de alimentos de Open Food Facts (ODbL)</p>`;
 };
 function suggest() {
   const p = S.profile, w = num(p.weight), bmr = 10 * w + 6.25 * num(p.height) - 5 * num(p.age) + (p.sex === 'h' ? 5 : -161);
@@ -877,6 +913,7 @@ const ACT = {
     save(); render(); toast(`${made} rutinas creadas${sched ? ` y ${sched} días asignados` : ''}`); },
   measure: b => measureSheet(b.dataset.k),
   delMeasure: b => { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Toca otra vez para borrar'; return; } const d = S.days[b.dataset.k]; if (d) { delete d.weight; delete d.meas; } save(); closeSheet(); render(); },
+  hideProg: () => { S.showProg = false; save(); render(); toast('Puedes volver a activarlo en Ajustes'); },
   wkToRt: b => { const r = routineFromWorkout(S.workouts.find(w => w.id === b.dataset.id)); closeSheet(); location.hash = 'entreno'; render(); toast(`Rutina “${r.name}” creada`); },
   editRt: b => routineEditor(b.dataset.id),
   rtMove: b => { const a = rtDraft.items, i = +b.dataset.n, t = i + +b.dataset.d; if (t >= 0 && t < a.length) [a[i], a[t]] = [a[t], a[i]]; drawRt(); },
@@ -898,6 +935,7 @@ document.addEventListener('change', e => {
   else if (i === 'prof') { S.profile[t.dataset.k] = t.type === 'number' ? num(t.value) : t.value; save(); return render(); }
   else if (i === 'store') { S.store = t.value; }
   else if (i === 'warmups') { S.warmups = num(t.value); }
+  else if (i === 'showProg') { S.showProg = t.value === '1'; }
   else if (i === 'goal') { S.goals[t.dataset.k] = num(t.value); }
   else if (i === 'rcg') { return drawRecipe(); }
   else if (i === 'gar') { const g = dayOf(cur, true).garmin; if (t.value === '') delete g[t.dataset.k]; else g[t.dataset.k] = num(t.value); save(); return render(); }
