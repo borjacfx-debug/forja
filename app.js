@@ -749,7 +749,7 @@ VIEWS.ajustes = () => {
   <section class="card"><h3>Copia de seguridad</h3><p class="small mute">Tus datos se guardan solo en este móvil. Descarga una copia de vez en cuando.</p>
     <div class="grid2"><button data-a="export">Descargar copia</button><label class="btn" for="impF" style="cursor:pointer">Restaurar copia</label></div><input id="impF" type="file" accept="application/json,.json" hidden>
     <button class="ghost danger" style="width:100%;margin-top:10px" data-a="reset">Borrar todos los datos</button></section>
-  <p class="small mute" style="text-align:center">Forja <b>versión 10</b> · datos de alimentos de Open Food Facts (ODbL)</p>`;
+  <p class="small mute" style="text-align:center">Forja <b>versión 11</b> · datos de alimentos de Open Food Facts (ODbL)</p>`;
 };
 function suggest() {
   const p = S.profile, w = num(p.weight), bmr = 10 * w + 6.25 * num(p.height) - 5 * num(p.age) + (p.sex === 'h' ? 5 : -161);
@@ -765,6 +765,7 @@ function importPlan(d) {
     const names = [x.name, ...(x.alias || [])].map(normEx), ex = S.exercises.find(e => names.includes(normEx(e.name)));
     if (ex) map[x.id] = ex.id; else { S.exercises.push({ id: x.id, name: x.name, muscle: x.muscle || muscleGuess(x.name), equip: x.equip || '' }); map[x.id] = x.id; }
   });
+  if ((d.routines || []).length) S.routines = S.routines.filter(r => !['r-torso', 'r-pierna'].includes(r.id)); // fuera las de ejemplo
   (d.routines || []).forEach(r => { r = { ...r, items: r.items.map(i => ({ ...i, exId: map[i.exId] || i.exId })) };
     const i = S.routines.findIndex(x => x.id === r.id); if (i >= 0) S.routines[i] = r; else S.routines.push(r); });
   if (d.routineWeek) S.routineWeek = { ...d.routineWeek };
@@ -774,7 +775,8 @@ function importPlan(d) {
   if (d.goals) Object.assign(S.goals, d.goals);
   if (d.profile) Object.assign(S.profile, d.profile);
   save();
-  return `${(d.routines || []).length} rutinas y ${(d.plans || []).length} días de dieta cargados`;
+  const nr = (d.routines || []).length, np = (d.plans || []).length;
+  return 'Cargado: ' + [nr && `${nr} rutinas`, np && `${np} días de dieta`].filter(Boolean).join(' y ');
 }
 afterRenderHook('ajustes', () => {
   $('#planF')?.addEventListener('change', async e => { const file = e.target.files[0]; if (!file) return;
