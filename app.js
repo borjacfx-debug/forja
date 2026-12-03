@@ -447,6 +447,8 @@ function wuSets(exId, rid) {
   if (!n || ['p-estabilidad', 'p-movilidad', 'p-bici'].includes(rid) || ['Cardio', 'Movilidad', 'Core'].includes(ex.muscle) || ex.equip === 'Peso corporal') return [];
   return [...Array(n)].map(() => ({ w: '', r: '', done: false, wu: true }));
 }
+// Descanso tras aproximación: la última antes de las efectivas 1:35, las anteriores 40 s
+function wuRest(it, k) { const n = it.sets.filter(x => x.wu).length, i = it.sets.slice(0, k).filter(x => x.wu).length; return i >= n - 1 ? 95 : 40; }
 function setInfo(it, k, prev) {
   const s = it.sets[k], nwu = it.sets.filter(x => x.wu).length;
   if (s.wu) {
@@ -804,7 +806,7 @@ VIEWS.ajustes = () => {
   <section class="card"><h3>Copia de seguridad</h3><p class="small mute">Tus datos se guardan solo en este móvil. Descarga una copia de vez en cuando.</p>
     <div class="grid2"><button data-a="export">Descargar copia</button><label class="btn" for="impF" style="cursor:pointer">Restaurar copia</label></div><input id="impF" type="file" accept="application/json,.json" hidden>
     <button class="ghost danger" style="width:100%;margin-top:10px" data-a="reset">Borrar todos los datos</button></section>
-  <p class="small mute" style="text-align:center">Forja <b>versión 13</b> · datos de alimentos de Open Food Facts (ODbL)</p>`;
+  <p class="small mute" style="text-align:center">Forja <b>versión 14</b> · datos de alimentos de Open Food Facts (ODbL)</p>`;
 };
 function suggest() {
   const p = S.profile, w = num(p.weight), bmr = 10 * w + 6.25 * num(p.height) - 5 * num(p.age) + (p.sex === 'h' ? 5 : -161);
@@ -884,7 +886,7 @@ const ACT = {
   doneSet: b => { const it = S.active.items[+b.dataset.e], k = +b.dataset.s, s = it.sets[k], prevAll = lastSetsOf(it.exId, S.active.id), I = setInfo(it, k, prevAll);
     const before = s.wu ? null : it.sets.slice(0, k).filter(x => !x.wu).pop(), hasPrev = !s.wu && !!prevAll[k - it.sets.filter(x => x.wu).length];
     if (!s.done) { if (s.w === '') s.w = I.wPh || (before ? before.w : ''); if (s.r === '' && !hasPrev && before) s.r = before.r; if (s.r === '') s.r = I.rPh; if (s.w === '') s.w = '0'; }
-    s.done = !s.done; save(); render(); if (s.done) startRest(s.wu ? 60 : (it.rest || 90)); },
+    s.done = !s.done; save(); render(); if (s.done) startRest(s.wu ? wuRest(it, k) : (it.rest || 90)); },
   addSet: b => { const it = S.active.items[+b.dataset.e], l = it.sets.filter(x => !x.wu).pop(); it.sets.push({ w: l ? l.w : '', r: l ? l.r : '', done: false }); save(); render(); },
   delSet: b => { const st = S.active.items[+b.dataset.e].sets; if (st.filter(x => !x.wu).length > 1) st.pop(); save(); render(); },
   exMenu: b => { const e = +b.dataset.e; sheet(exOf(S.active.items[e].exId).name, `<div class="grid2"><button data-a="exMv" data-e="${e}" data-d="-1">↑ Subir</button><button data-a="exMv" data-e="${e}" data-d="1">↓ Bajar</button></div><button class="danger" style="width:100%;margin-top:10px" data-a="exDel" data-e="${e}">Quitar ejercicio</button>`); },
