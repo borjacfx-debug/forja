@@ -1,0 +1,57 @@
+// Biblioteca inicial de ejercicios y rutinas de ejemplo (puedes editarlas desde la app)
+window.FORJA_SEED = {
+  exercises: [
+    ['press-banca','Press de banca (barra)','Pecho','Barra'],
+    ['press-banca-manc','Press de banca (mancuernas)','Pecho','Mancuernas'],
+    ['press-inclinado','Press inclinado (mancuernas)','Pecho','Mancuernas'],
+    ['aperturas','Aperturas en polea','Pecho','Polea'],
+    ['fondos','Fondos en paralelas','Pecho','Peso corporal'],
+    ['flexiones','Flexiones','Pecho','Peso corporal'],
+    ['dominadas','Dominadas','Espalda','Peso corporal'],
+    ['jalon','Jalón al pecho','Espalda','Polea'],
+    ['remo-barra','Remo con barra','Espalda','Barra'],
+    ['remo-manc','Remo con mancuerna','Espalda','Mancuernas'],
+    ['remo-polea','Remo sentado en polea','Espalda','Polea'],
+    ['peso-muerto','Peso muerto','Espalda','Barra'],
+    ['face-pull','Face pull','Hombro','Polea'],
+    ['press-militar','Press militar (barra)','Hombro','Barra'],
+    ['press-hombro-manc','Press de hombro (mancuernas)','Hombro','Mancuernas'],
+    ['elev-laterales','Elevaciones laterales','Hombro','Mancuernas'],
+    ['pajaros','Pájaros (deltoides posterior)','Hombro','Mancuernas'],
+    ['curl-barra','Curl de bíceps (barra)','Bíceps','Barra'],
+    ['curl-manc','Curl de bíceps (mancuernas)','Bíceps','Mancuernas'],
+    ['curl-martillo','Curl martillo','Bíceps','Mancuernas'],
+    ['triceps-polea','Extensión de tríceps en polea','Tríceps','Polea'],
+    ['press-frances','Press francés','Tríceps','Barra'],
+    ['sentadilla','Sentadilla (barra)','Pierna','Barra'],
+    ['sentadilla-goblet','Sentadilla goblet','Pierna','Mancuernas'],
+    ['prensa','Prensa de piernas','Pierna','Máquina'],
+    ['zancadas','Zancadas','Pierna','Mancuernas'],
+    ['bulgara','Sentadilla búlgara','Pierna','Mancuernas'],
+    ['rumano','Peso muerto rumano','Pierna','Barra'],
+    ['ext-cuadriceps','Extensión de cuádriceps','Pierna','Máquina'],
+    ['curl-femoral','Curl femoral','Pierna','Máquina'],
+    ['hip-thrust','Hip thrust','Glúteo','Barra'],
+    ['gemelos','Elevación de gemelos','Pierna','Máquina'],
+    ['plancha','Plancha (segundos)','Core','Peso corporal'],
+    ['crunch-polea','Crunch en polea','Core','Polea'],
+    ['elev-piernas','Elevación de piernas colgado','Core','Peso corporal'],
+    ['rueda','Rueda abdominal','Core','Otro']
+  ].map(([id,name,muscle,equip])=>({id,name,muscle,equip})),
+  routines: [
+    {id:'r-torso',name:'Torso',items:[
+      {exId:'press-banca',sets:4,reps:'6-8',rest:150},
+      {exId:'remo-barra',sets:4,reps:'8-10',rest:120},
+      {exId:'press-hombro-manc',sets:3,reps:'8-12',rest:90},
+      {exId:'jalon',sets:3,reps:'10-12',rest:90},
+      {exId:'curl-manc',sets:3,reps:'10-12',rest:60},
+      {exId:'triceps-polea',sets:3,reps:'10-12',rest:60}]},
+    {id:'r-pierna',name:'Pierna',items:[
+      {exId:'sentadilla',sets:4,reps:'5-8',rest:180},
+      {exId:'rumano',sets:3,reps:'8-10',rest:120},
+      {exId:'prensa',sets:3,reps:'10-12',rest:90},
+      {exId:'curl-femoral',sets:3,reps:'10-12',rest:75},
+      {exId:'gemelos',sets:4,reps:'12-15',rest:60},
+      {exId:'plancha',sets:3,reps:'45',rest:45}]}
+  ]
+};

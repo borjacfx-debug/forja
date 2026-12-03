@@ -1,0 +1,608 @@
+{
+'use strict';
+/* ===================== Estado ===================== */
+const KEY = 'forja.v1';
+const SEED = window.FORJA_SEED;
+const MEALS = [['desayuno','Desayuno'],['comida','Comida'],['merienda','Merienda'],['cena','Cena'],['snacks','Snacks']];
+const DOW = ['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado'];
+const DOW_S = ['D','L','M','X','J','V','S'];
+const ACT_TYPES = ['Carrera','Caminata','Bici','Fuerza','Natación','HIIT','Senderismo','Otro'];
+
+const fresh = () => ({
+  v: 1,
+  profile: { sex: 'h', age: 30, height: 175, weight: 75, goal: 'perder' },
+  goals: { kcal: 2000, p: 150, c: 200, f: 65, burnPct: 100 },
+  foods: {}, recent: [], days: {},
+  plans: [], planWeek: {},
+  exercises: SEED.exercises, routines: SEED.routines,
+  routineWeek: { 1: 'r-torso', 3: 'r-pierna', 5: 'r-torso' },
+  workouts: [], active: null
+});
+let S;
+try { S = Object.assign(fresh(), JSON.parse(localStorage.getItem(KEY) || 'null') || {}); } catch (e) { S = fresh(); }
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('No se pudo guardar (almacenamiento lleno o bloqueado)'); } };
+
+/* ===================== Utilidades ===================== */
+const $ = (s, r = document) => r.querySelector(s);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+const pad = n => String(n).padStart(2, '0');
+const keyOf = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const dateOf = k => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
+const todayKey = () => keyOf(new Date());
+const addDays = (k, n) => { const d = dateOf(k); d.setDate(d.getDate() + n); return keyOf(d); };
+const r0 = n => Math.round(Number(n) || 0);
+const r1 = n => Math.round((Number(n) || 0) * 10) / 10;
+const num = v => { const n = parseFloat(String(v).replace(',', '.')); return isFinite(n) ? n : 0; };
+const fmtDate = k => { const d = dateOf(k); if (k === todayKey()) return 'Hoy'; if (k === addDays(todayKey(), -1)) return 'Ayer'; return `${DOW[d.getDay()].slice(0, 3)} ${d.getDate()}/${d.getMonth() + 1}`; };
+const fmtDur = ms => { const m = Math.round(ms / 60000); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`; };
+let cur = todayKey();
+
+function toast(msg) {
+  document.querySelectorAll('.toast').forEach(x => x.remove());
+  const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg;
+  document.body.appendChild(t); setTimeout(() => t.remove(), 2400);
+}
+
+/* ===================== Cálculos ===================== */
+const dayOf = (k, create) => { if (!S.days[k] && create) S.days[k] = { meals: {}, garmin: {} }; return S.days[k] || { meals: {}, garmin: {} }; };
+const foodOf = id => S.foods[id] || { name: '(alimento borrado)', kcal: 0, p: 0, c: 0, f: 0 };
+const itemMacros = it => { const f = foodOf(it.fid), m = it.g / 100; return { kcal: f.kcal * m, p: f.p * m, c: f.c * m, f: f.f * m }; };
+const sumM = items => items.reduce((a, it) => { const m = itemMacros(it); a.kcal += m.kcal; a.p += m.p; a.c += m.c; a.f += m.f; return a; }, { kcal: 0, p: 0, c: 0, f: 0 });
+const dayItems = k => { const d = dayOf(k); return MEALS.flatMap(([m]) => d.meals[m] || []); };
+const eatenOf = k => sumM(dayItems(k));
+function burnOf(k) {
+  const g = dayOf(k).garmin || {};
+  const acts = (g.acts || []).reduce((a, x) => a + num(x.kcal), 0);
+  const active = g.active !== undefined && g.active !== '' ? num(g.active) : acts;
+  return { active, resting: num(g.resting), steps: num(g.steps), acts };
+}
+function balanceOf(k) {
+  const e = eatenOf(k), b = burnOf(k);
+  const bonus = b.active * (S.goals.burnPct / 100);
+  const target = S.goals.kcal + bonus;
+  return { e, b, bonus, target, left: target - e.kcal };
+}
+const planFor = k => S.plans.find(p => p.id === S.planWeek[dateOf(k).getDay()]);
+const routineFor = k => S.routines.find(r => r.id === S.routineWeek[dateOf(k).getDay()]);
+const exOf = id => S.exercises.find(e => e.id === id) || { name: '(ejercicio borrado)', muscle: '' };
+const workoutsOn = k => S.workouts.filter(w => w.date === k);
+const e1rm = (w, r) => r > 0 ? w * (1 + r / 30) : 0;
+function lastSetsOf(exId, skipId) {
+  for (let i = S.workouts.length - 1; i >= 0; i--) {
+    const w = S.workouts[i]; if (w.id === skipId) continue;
+    const it = w.items.find(x => x.exId === exId);
+    if (it && it.sets.some(s => s.done)) return it.sets.filter(s => s.done);
+  }
+  return [];
+}
+function weightOn(k) {
+  for (let i = 0; i < 400; i++) { const d = S.days[addDays(k, -i)]; if (d && d.weight) return d.weight; }
+  return S.profile.weight;
+}
+
+/* ===================== Router y chrome ===================== */
+const VIEWS = {};
+const DATED = ['hoy', 'dieta', 'garmin'];
+const TITLES = { hoy: 'Hoy', dieta: 'Dieta', entreno: 'Entreno', garmin: 'Quemado (Garmin)', progreso: 'Progreso', ajustes: 'Ajustes' };
+const viewName = () => { const h = location.hash.slice(1); return VIEWS[h] ? h : 'hoy'; };
+function render() {
+  const v = viewName();
+  $('#title').textContent = v === 'hoy' && cur === todayKey() ? 'Forja' : TITLES[v];
+  $('#datebar').innerHTML = (DATED.includes(v) ? `<button class="ghost icon" data-a="day" data-n="-1" aria-label="Día anterior">‹</button><button class="ghost sm" data-a="today">${esc(fmtDate(cur))}</button><button class="ghost icon" data-a="day" data-n="1" aria-label="Día siguiente">›</button>` : '')
+    + `<button class="ghost icon" data-a="go" data-h="ajustes" aria-label="Ajustes"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>`;
+  document.querySelectorAll('#tabs a').forEach(a => a.classList.toggle('on', a.dataset.v === v));
+  $('#view').innerHTML = VIEWS[v]();
+  afterRender.forEach(f => f()); afterRender.length = 0;
+}
+const afterRender = [];
+window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });
+
+/* ===================== Componentes ===================== */
+function ring(pct, over) {
+  const C = 2 * Math.PI * 52, p = Math.max(0, Math.min(1, pct));
+  return `<svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="52" fill="none" stroke="var(--line)" stroke-width="12"/><circle cx="60" cy="60" r="52" fill="none" stroke="${over ? '#d23b2b' : 'var(--food)'}" stroke-width="12" stroke-linecap="round" stroke-dasharray="${C * p} ${C}"/></svg>`;
+}
+const macroBar = (lbl, val, goal, color) => `<div><div class="lbl"><span>${lbl}</span><span class="num nowrap">${r0(val)}/${r0(goal)} g</span></div><div class="bar"><i style="width:${Math.min(100, goal ? val / goal * 100 : 0)}%;background:${color}"></i></div></div>`;
+const itemRow = (it, meal, i) => { const f = foodOf(it.fid), m = itemMacros(it); return `<li><div class="t"><b>${esc(f.name)}</b><span>${r0(it.g)} g${f.brand ? ' · ' + esc(f.brand) : ''} · P ${r0(m.p)} · C ${r0(m.c)} · G ${r0(m.f)}</span></div><span class="num nowrap">${r0(m.kcal)} kcal</span><button class="ghost icon" data-a="editItem" data-m="${meal}" data-i="${i}" aria-label="Editar">✎</button></li>`; };
+
+/* ===================== Vista: Hoy ===================== */
+VIEWS.hoy = () => {
+  const B = balanceOf(cur), g = S.goals, over = B.left < 0;
+  const rt = routineFor(cur), done = workoutsOn(cur), plan = planFor(cur);
+  const planKcal = plan ? sumM(MEALS.flatMap(([m]) => plan.meals[m] || [])).kcal : 0;
+  const w0 = addDays(cur, -dateOf(cur).getDay() + 1 - (dateOf(cur).getDay() === 0 ? 7 : 0));
+  const week = [...Array(7)].map((_, i) => { const k = addDays(w0, i), d = dateOf(k), r = routineFor(k), wk = workoutsOn(k).length;
+    return `<div class="${k === todayKey() ? 'today' : ''}"><b>${DOW_S[d.getDay()]}</b>${wk ? '<span style="color:var(--ok)">✓</span>' : r ? esc(r.name.slice(0, 6)) : '·'}</div>`; }).join('');
+  return `
+  <section class="card">
+    <div class="hero">
+      <div class="ring">${ring(B.e.kcal / B.target, over)}<div class="mid"><span class="big">${r0(Math.abs(B.left))}</span><span class="mute small">${over ? 'kcal de más' : 'kcal restantes'}</span></div></div>
+      <div class="eq">
+        <div><span>Objetivo base</span><b>${r0(g.kcal)}</b></div>
+        <div><span><i class="dot" style="background:var(--fire)"></i>Garmin activas${S.goals.burnPct < 100 ? ` (${S.goals.burnPct}%)` : ''}</span><b>+${r0(B.bonus)}</b></div>
+        <div><span><i class="dot" style="background:var(--food)"></i>Comido</span><b>−${r0(B.e.kcal)}</b></div>
+        <div class="tot"><span>${over ? 'Te pasas' : 'Te quedan'}</span><b style="color:${over ? '#d23b2b' : 'var(--ok)'}">${r0(B.left)}</b></div>
+      </div>
+    </div>
+    <div class="macros">${macroBar('Proteína', B.e.p, g.p, 'var(--p)')}${macroBar('Carbos', B.e.c, g.c, 'var(--c)')}${macroBar('Grasa', B.e.f, g.f, 'var(--f)')}</div>
+  </section>
+  <div class="grid2">
+    <button class="food" data-a="addFood">+ Comida</button>
+    <button class="pri" data-a="go" data-h="garmin">+ Garmin</button>
+  </div>
+  <h2>Entreno de ${cur === todayKey() ? 'hoy' : esc(fmtDate(cur).toLowerCase())}</h2>
+  <section class="card">
+    ${done.length ? done.map(w => `<div class="row"><span class="tag" style="background:var(--ok);color:#fff">Hecho</span><div class="grow"><b>${esc(w.name)}</b><div class="mute small">${fmtDur(w.end - w.start)} · ${r0(volOf(w))} kg de volumen</div></div><button class="sm" data-a="showWk" data-id="${w.id}">Ver</button></div>`).join('')
+      : rt ? `<div class="row"><div class="grow"><b>${esc(rt.name)}</b><div class="mute small">${rt.items.length} ejercicios · ${rt.items.reduce((a, x) => a + num(x.sets), 0)} series</div></div><button class="pri" data-a="startWk" data-id="${rt.id}">Empezar</button></div>`
+      : `<div class="row"><div class="grow mute">Descanso según tu plan semanal.</div><button class="sm" data-a="go" data-h="entreno">Entrenar igual</button></div>`}
+    <div class="week" style="margin-top:12px">${week}</div>
+  </section>
+  <h2>Dieta</h2>
+  <section class="card">
+    ${plan ? `<div class="row"><div class="grow"><b>Plan: ${esc(plan.name)}</b><div class="mute small">${r0(planKcal)} kcal planificadas · llevas ${r0(B.e.kcal)}</div></div><button class="sm" data-a="go" data-h="dieta">Seguir plan</button></div>`
+      : `<div class="row"><div class="grow mute">Sin plan de dieta para este día.</div><button class="sm" data-a="go" data-h="dieta">Ver dieta</button></div>`}
+    <ul class="list" style="margin-top:8px">${MEALS.map(([m, n]) => { const s = sumM(dayOf(cur).meals[m] || []); return `<li><div class="t"><b>${n}</b></div><span class="num">${r0(s.kcal)} kcal</span></li>`; }).join('')}</ul>
+  </section>
+  <h2>Actividad (Garmin)</h2>
+  <section class="card"><div class="grid3">
+    <div><div class="mute small">Activas</div><div class="big" style="font-size:26px;color:var(--fire)">${r0(B.b.active)}</div></div>
+    <div><div class="mute small">Reposo</div><div class="big" style="font-size:26px">${r0(B.b.resting) || '—'}</div></div>
+    <div><div class="mute small">Pasos</div><div class="big" style="font-size:26px">${B.b.steps ? B.b.steps.toLocaleString('es') : '—'}</div></div>
+  </div>${B.b.resting ? `<p class="small mute" style="margin:10px 0 0">Balance real del día: comes ${r0(B.e.kcal)} − gastas ${r0(B.b.active + B.b.resting)} = <b style="color:var(--ink)">${r0(B.e.kcal - B.b.active - B.b.resting)} kcal</b></p>` : ''}</section>`;
+};
+const volOf = w => w.items.reduce((a, it) => a + it.sets.filter(s => s.done).reduce((b, s) => b + num(s.w) * num(s.r), 0), 0);
+
+/* ===================== Vista: Dieta ===================== */
+VIEWS.dieta = () => {
+  const d = dayOf(cur), plan = planFor(cur), B = balanceOf(cur);
+  const meals = MEALS.map(([m, n]) => {
+    const items = d.meals[m] || [], s = sumM(items);
+    const ghosts = plan ? (plan.meals[m] || []).map((it, i) => ({ it, i })).filter(({ i }) => !items.some(x => x.plan === `${plan.id}:${m}:${i}`)) : [];
+    return `<section class="card"><div class="mealhead"><h3>${n}</h3><span class="num mute">${r0(s.kcal)} kcal</span>${ghosts.length > 1 ? `<button class="sm" data-a="eatAll" data-m="${m}">✓ Todo el plan</button>` : ''}<button class="sm food" data-a="addFood" data-m="${m}">+</button></div>
+      <ul class="list">${items.map((it, i) => itemRow(it, m, i)).join('')}
+      ${ghosts.map(({ it, i }) => { const f = foodOf(it.fid), mm = itemMacros(it); return `<li class="plan"><div class="t"><b>${esc(f.name)}</b><span>${r0(it.g)} g · ${r0(mm.kcal)} kcal</span></div><button class="sm" data-a="eatPlan" data-m="${m}" data-i="${i}" aria-label="Marcar como comido">✓ Comido</button></li>`; }).join('')}
+      ${!items.length && !ghosts.length ? '<li class="empty">Nada todavía.</li>' : ''}</ul></section>`;
+  }).join('');
+  return `<section class="card"><div class="row"><div class="grow"><div class="mute small">Comido / objetivo</div><div class="big" style="font-size:28px">${r0(B.e.kcal)} <span class="mute" style="font-size:18px">/ ${r0(B.target)} kcal</span></div></div><span class="tag ${B.left < 0 ? 'fire' : 'food'}">${B.left < 0 ? 'Te pasas ' + r0(-B.left) : 'Quedan ' + r0(B.left)}</span></div>
+    <div class="macros">${macroBar('Proteína', B.e.p, S.goals.p, 'var(--p)')}${macroBar('Carbos', B.e.c, S.goals.c, 'var(--c)')}${macroBar('Grasa', B.e.f, S.goals.f, 'var(--f)')}</div></section>
+  ${meals}
+  <h2>Mi plan de dieta</h2>
+  <section class="card">
+    <p class="small mute" style="margin-top:0">Guarda un día modelo como plan y asígnalo a los días de la semana. Lo planificado aparece en cada comida para marcarlo como comido con un toque.</p>
+    <ul class="list">${S.plans.map(p => `<li><div class="t"><b>${esc(p.name)}</b><span>${r0(sumM(MEALS.flatMap(([m]) => p.meals[m] || [])).kcal)} kcal</span></div><button class="sm" data-a="applyPlan" data-id="${p.id}">Cargar en este día</button><button class="ghost icon danger" data-a="delPlan" data-id="${p.id}" aria-label="Borrar plan">✕</button></li>`).join('') || '<li class="empty">Aún no tienes planes.</li>'}</ul>
+    <button style="width:100%;margin-top:8px" data-a="savePlan">Guardar ${esc(fmtDate(cur).toLowerCase())} como plan</button>
+    ${S.plans.length ? `<label class="f">Plan por día de la semana</label><div class="grid2">${[1, 2, 3, 4, 5, 6, 0].map(i => `<label class="small">${DOW[i]}<select data-i="planWeek" data-d="${i}"><option value="">—</option>${S.plans.map(p => `<option value="${p.id}" ${S.planWeek[i] === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>`).join('')}</div>` : ''}
+  </section>
+  <h2>Mis alimentos</h2>
+  <section class="card"><button style="width:100%" data-a="newFood">+ Crear alimento</button></section>`;
+};
+
+/* ===================== Hoja (modal) ===================== */
+let sheetClose = null;
+function sheet(title, html, mount) {
+  closeSheet();
+  const s = document.createElement('div'); s.className = 'scrim';
+  s.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="sh"><h2>${esc(title)}</h2><button class="ghost icon" data-a="close" aria-label="Cerrar">✕</button></div><div class="sb">${html}</div></div>`;
+  s.addEventListener('click', e => { if (e.target === s) closeSheet(); });
+  document.body.appendChild(s); document.body.style.overflow = 'hidden';
+  sheetClose = () => { s.remove(); document.body.style.overflow = ''; };
+  mount && mount($('.sb', s));
+  return $('.sb', s);
+}
+function closeSheet() { stopScan(); if (sheetClose) { sheetClose(); sheetClose = null; } }
+
+/* ===================== Alimentos: búsqueda Open Food Facts ===================== */
+const OFF_FIELDS = 'code,product_name,product_name_es,brands,nutriments,serving_quantity';
+function offToFood(p) {
+  const n = p.nutriments || {};
+  const kcal = n['energy-kcal_100g'] ?? (n['energy_100g'] ? n['energy_100g'] / 4.184 : null);
+  if (kcal == null) return null;
+  return { id: 'off:' + p.code, code: p.code, src: 'off', name: (p.product_name_es || p.product_name || 'Sin nombre').trim(), brand: (p.brands || '').split(',')[0].trim(),
+    kcal: r1(kcal), p: r1(n.proteins_100g), c: r1(n.carbohydrates_100g), f: r1(n.fat_100g), serving: num(p.serving_quantity) || 0 };
+}
+async function offSearch(q) {
+  const base = h => `https://${h}.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&page_size=30&fields=${OFF_FIELDS}`;
+  let r = await fetch(base('es')).then(x => x.json());
+  let list = (r.products || []).map(offToFood).filter(Boolean);
+  if (list.length < 5) { r = await fetch(base('world')).then(x => x.json()); list = list.concat((r.products || []).map(offToFood).filter(Boolean)); }
+  const seen = new Set(); return list.filter(f => !seen.has(f.id) && seen.add(f.id));
+}
+async function offBarcode(code) {
+  const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=${OFF_FIELDS}`).then(x => x.json());
+  return r.status === 1 || r.product ? offToFood({ ...r.product, code }) : null;
+}
+
+let searchCache = [];
+const foodRow = (f, i, src) => `<li><div class="t"><b>${esc(f.name)}</b><span>${f.brand ? esc(f.brand) + ' · ' : ''}${r0(f.kcal)} kcal · P ${r0(f.p)} C ${r0(f.c)} G ${r0(f.f)} /100 g</span></div><button class="sm food" data-a="pickFood" data-src="${src}" data-i="${i}" aria-label="Elegir">+</button></li>`;
+function openFoodSearch(meal) {
+  meal = meal || guessMeal();
+  sheet('Añadir alimento', `
+    <div class="seg" id="fsTabs">${['Buscar', 'Recientes', 'Mis alimentos', 'Escanear'].map((t, i) => `<button class="${i ? '' : 'on'}" data-a="fsTab" data-t="${i}">${t}</button>`).join('')}</div>
+    <label class="f" for="fsMeal">Comida</label><select id="fsMeal">${MEALS.map(([m, n]) => `<option value="${m}" ${m === meal ? 'selected' : ''}>${n}</option>`).join('')}</select>
+    <div id="fsBody" style="margin-top:12px"></div>`, () => fsTab(0));
+}
+function guessMeal() { const h = new Date().getHours(); return h < 11 ? 'desayuno' : h < 16 ? 'comida' : h < 19 ? 'merienda' : 'cena'; }
+function fsTab(t) {
+  stopScan();
+  document.querySelectorAll('#fsTabs button').forEach((b, i) => b.classList.toggle('on', i === t));
+  const body = $('#fsBody');
+  if (t === 0) {
+    body.innerHTML = `<form id="fsForm" class="row"><input id="fsQ" type="search" placeholder="Ej. yogur griego, avena, Hacendado…" autocomplete="off" enterkeyhint="search"><button class="food">Buscar</button></form><p class="small mute" id="fsMsg">Datos de Open Food Facts (base de datos abierta). Valores por 100 g.</p><ul class="list" id="fsRes"></ul>`;
+    $('#fsForm').addEventListener('submit', async e => {
+      e.preventDefault(); const q = $('#fsQ').value.trim(); if (!q) return;
+      $('#fsMsg').textContent = 'Buscando…'; $('#fsRes').innerHTML = '';
+      try { searchCache = await offSearch(q); $('#fsMsg').textContent = searchCache.length ? `${searchCache.length} resultados` : 'Sin resultados. Prueba otra palabra o crea el alimento.'; $('#fsRes').innerHTML = searchCache.map((f, i) => foodRow(f, i, 'search')).join(''); }
+      catch (err) { $('#fsMsg').textContent = 'No hay conexión con Open Food Facts. Usa “Mis alimentos” o inténtalo luego.'; }
+    });
+    setTimeout(() => $('#fsQ')?.focus(), 50);
+  } else if (t === 1) {
+    const list = S.recent.map(id => S.foods[id]).filter(Boolean);
+    body.innerHTML = list.length ? `<ul class="list">${list.map((f, i) => foodRow(f, i, 'recent')).join('')}</ul>` : '<p class="empty">Aquí aparecerán los alimentos que vayas usando.</p>';
+  } else if (t === 2) {
+    const list = Object.values(S.foods).filter(f => f.src === 'mine').sort((a, b) => a.name.localeCompare(b.name));
+    body.innerHTML = `<button style="width:100%" data-a="newFood">+ Crear alimento</button><ul class="list" style="margin-top:8px">${list.map((f, i) => foodRow(f, i, 'mine')).join('') || '<li class="empty">Todavía no has creado alimentos.</li>'}</ul>`;
+  } else {
+    body.innerHTML = `<div id="scanBox"></div><form id="bcForm" class="row" style="margin-top:10px"><input id="bcIn" inputmode="numeric" placeholder="Código de barras (EAN)"><button class="food">Buscar</button></form><p class="small mute" id="bcMsg"></p>`;
+    $('#bcForm').addEventListener('submit', e => { e.preventDefault(); lookupCode($('#bcIn').value.trim()); });
+    startScan();
+  }
+}
+const fsList = src => src === 'search' ? searchCache : src === 'recent' ? S.recent.map(id => S.foods[id]).filter(Boolean) : Object.values(S.foods).filter(f => f.src === 'mine').sort((a, b) => a.name.localeCompare(b.name));
+async function lookupCode(code) {
+  if (!/^\d{6,14}$/.test(code)) { $('#bcMsg').textContent = 'Escribe un código numérico válido.'; return; }
+  const known = Object.values(S.foods).find(f => f.code === code);
+  if (known) return qtySheet(known, $('#fsMeal')?.value);
+  $('#bcMsg').textContent = 'Buscando ' + code + '…';
+  try { const f = await offBarcode(code); if (f) qtySheet(f, $('#fsMeal')?.value); else $('#bcMsg').textContent = 'Producto no encontrado o sin datos de calorías. Puedes crearlo en “Mis alimentos”.'; }
+  catch (e) { $('#bcMsg').textContent = 'Sin conexión con Open Food Facts.'; }
+}
+let scan = null;
+async function startScan() {
+  const box = $('#scanBox');
+  if (!('BarcodeDetector' in window) || !navigator.mediaDevices?.getUserMedia) { box.innerHTML = '<p class="small mute">Tu navegador no puede leer códigos con la cámara (pasa en iPhone). Escribe el número que aparece bajo el código de barras.</p>'; return; }
+  try {
+    const det = new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e'] });
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+    box.innerHTML = '<video class="scan" playsinline muted></video><p class="small mute">Apunta al código de barras…</p>';
+    const v = $('video', box); v.srcObject = stream; await v.play();
+    scan = { stream, on: true };
+    const loop = async () => { if (!scan?.on) return; try { const c = await det.detect(v); if (c[0]) { const code = c[0].rawValue; stopScan(); navigator.vibrate?.(60); $('#bcIn').value = code; return lookupCode(code); } } catch (e) {} setTimeout(loop, 250); };
+    loop();
+  } catch (e) { box.innerHTML = '<p class="small mute">No se pudo abrir la cámara. Escribe el código a mano.</p>'; }
+}
+function stopScan() { if (scan) { scan.on = false; scan.stream.getTracks().forEach(t => t.stop()); scan = null; } }
+
+/* Cantidad y edición */
+function qtySheet(food, meal, edit) {
+  const g0 = edit ? edit.g : (food.serving || 100);
+  sheet(edit ? 'Editar cantidad' : 'Cantidad', `
+    <h3>${esc(food.name)}</h3><p class="small mute" style="margin:2px 0 10px">${food.brand ? esc(food.brand) + ' · ' : ''}${r0(food.kcal)} kcal / 100 g</p>
+    <label class="f" for="qG">Gramos</label><input id="qG" type="number" inputmode="decimal" min="0" step="1" value="${g0}">
+    <div class="seg" style="margin-top:8px">${[food.serving ? [food.serving, 'Porción ' + food.serving + ' g'] : null, [50, '50 g'], [100, '100 g'], [150, '150 g'], [200, '200 g']].filter(Boolean).map(([g, l]) => `<button data-a="qSet" data-g="${g}">${esc(l)}</button>`).join('')}</div>
+    <label class="f" for="qM">Comida</label><select id="qM">${MEALS.map(([m, n]) => `<option value="${m}" ${m === meal ? 'selected' : ''}>${n}</option>`).join('')}</select>
+    <div class="card" style="margin-top:12px" id="qPrev"></div>
+    <div class="row">${edit ? '<button class="danger" data-a="qDel">Quitar</button>' : ''}<button class="food grow" data-a="qOk">${edit ? 'Guardar' : 'Añadir'}</button></div>`, b => {
+      const upd = () => { const g = num($('#qG').value), k = g / 100;
+        $('#qPrev').innerHTML = `<div class="grid3" style="grid-template-columns:repeat(4,minmax(0,1fr))"><div><div class="mute small">kcal</div><b class="num">${r0(food.kcal * k)}</b></div><div><div class="mute small">Prot.</div><b class="num">${r1(food.p * k)}</b></div><div><div class="mute small">Carb.</div><b class="num">${r1(food.c * k)}</b></div><div><div class="mute small">Grasa</div><b class="num">${r1(food.f * k)}</b></div></div>`; };
+      $('#qG').addEventListener('input', upd); upd();
+      qCtx = { food, edit };
+    });
+}
+let qCtx = null;
+function addItem(food, meal, g, plan) {
+  S.foods[food.id] = food;
+  S.recent = [food.id, ...S.recent.filter(x => x !== food.id)].slice(0, 40);
+  const d = dayOf(cur, true); (d.meals[meal] ||= []).push(plan ? { fid: food.id, g, plan } : { fid: food.id, g });
+  save();
+}
+
+/* Alimento propio */
+function newFoodSheet(f) {
+  f = f || {};
+  sheet(f.id ? 'Editar alimento' : 'Crear alimento', `<form id="nf">
+    <label class="f">Nombre<input name="name" required value="${esc(f.name)}"></label>
+    <label class="f">Marca (opcional)<input name="brand" value="${esc(f.brand)}"></label>
+    <p class="small mute">Valores por 100 g (mira la etiqueta).</p>
+    <div class="grid2"><label class="f">Kcal<input name="kcal" type="number" step="any" inputmode="decimal" required value="${f.kcal ?? ''}"></label><label class="f">Proteína (g)<input name="p" type="number" step="any" inputmode="decimal" value="${f.p ?? ''}"></label>
+    <label class="f">Carbohidratos (g)<input name="c" type="number" step="any" inputmode="decimal" value="${f.c ?? ''}"></label><label class="f">Grasa (g)<input name="f" type="number" step="any" inputmode="decimal" value="${f.f ?? ''}"></label></div>
+    <label class="f">Porción habitual (g, opcional)<input name="serving" type="number" step="any" inputmode="decimal" value="${f.serving || ''}"></label>
+    <button class="food" style="width:100%;margin-top:14px">Guardar</button></form>`, () => {
+      $('#nf').addEventListener('submit', e => { e.preventDefault(); const fd = new FormData(e.target);
+        const food = { id: f.id || 'my:' + uid(), src: 'mine', name: fd.get('name').trim(), brand: fd.get('brand').trim(), kcal: num(fd.get('kcal')), p: num(fd.get('p')), c: num(fd.get('c')), f: num(fd.get('f')), serving: num(fd.get('serving')) };
+        S.foods[food.id] = food; save(); closeSheet(); toast('Alimento guardado'); render(); });
+    });
+}
+
+/* ===================== Vista: Entreno ===================== */
+VIEWS.entreno = () => {
+  if (S.active) return workoutView();
+  const hist = S.workouts.slice(-20).reverse();
+  return `
+  <button class="pri" style="width:100%" data-a="startWk" data-id="">Entreno vacío</button>
+  <h2>Mis rutinas</h2>
+  ${S.routines.map(r => `<section class="card"><div class="row"><div class="grow"><h3>${esc(r.name)}</h3><div class="mute small">${r.items.map(i => esc(exOf(i.exId).name)).join(' · ')}</div></div></div>
+    <div class="row" style="margin-top:10px"><button class="sm" data-a="editRt" data-id="${r.id}">Editar</button><span class="grow"></span><button class="pri sm" data-a="startWk" data-id="${r.id}">Empezar</button></div></section>`).join('')}
+  <button style="width:100%" data-a="editRt" data-id="">+ Nueva rutina</button>
+  <h2>Plan semanal</h2>
+  <section class="card"><div class="grid2">${[1, 2, 3, 4, 5, 6, 0].map(i => `<label class="small">${DOW[i]}<select data-i="rtWeek" data-d="${i}"><option value="">Descanso</option>${S.routines.map(r => `<option value="${r.id}" ${S.routineWeek[i] === r.id ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select></label>`).join('')}</div></section>
+  <h2>Historial</h2>
+  <section class="card"><ul class="list">${hist.map(w => `<li><div class="t"><b>${esc(w.name)}</b><span>${esc(fmtDate(w.date))} · ${fmtDur(w.end - w.start)} · ${w.items.reduce((a, i) => a + i.sets.filter(s => s.done).length, 0)} series · ${r0(volOf(w)).toLocaleString('es')} kg</span></div><button class="sm" data-a="showWk" data-id="${w.id}">Ver</button></li>`).join('') || '<li class="empty">Tus entrenos aparecerán aquí.</li>'}</ul></section>`;
+};
+function workoutView() {
+  const A = S.active;
+  const sets = A.items.reduce((a, i) => a + i.sets.filter(s => s.done).length, 0);
+  afterRender.push(tickClock);
+  return `<div class="wkhead"><div class="row"><div class="grow"><h3>${esc(A.name)}</h3><div class="mute small"><span id="clock" class="num">0:00</span> · ${sets} series · ${r0(volOf(A))} kg</div></div><button class="pri" data-a="finishWk">Terminar</button></div></div>
+  ${A.items.map((it, e) => { const prev = lastSetsOf(it.exId, A.id); return `<section class="card ex"><div class="row"><div class="grow"><h3>${esc(exOf(it.exId).name)}</h3><div class="mute small">${it.reps ? 'Objetivo ' + esc(it.reps) + ' reps · ' : ''}descanso ${it.rest || 90} s</div></div><button class="ghost icon" data-a="exMenu" data-e="${e}" aria-label="Opciones">⋯</button></div>
+    <table class="sets"><thead><tr><th>Serie</th><th>Anterior</th><th>kg</th><th>Reps</th><th></th></tr></thead><tbody>
+    ${it.sets.map((s, k) => `<tr class="${s.done ? 'done' : ''}"><td class="num">${k + 1}</td><td class="prev">${prev[k] ? r1(prev[k].w) + '×' + prev[k].r : '—'}</td><td><input data-i="set" data-e="${e}" data-s="${k}" data-k="w" inputmode="decimal" value="${esc(s.w)}" placeholder="${prev[k] ? r1(prev[k].w) : ''}" aria-label="Kilos serie ${k + 1}"></td><td><input data-i="set" data-e="${e}" data-s="${k}" data-k="r" inputmode="numeric" value="${esc(s.r)}" placeholder="${prev[k] ? prev[k].r : esc(String(it.reps || '').split('-').pop())}" aria-label="Repeticiones serie ${k + 1}"></td><td><button class="chk" data-a="doneSet" data-e="${e}" data-s="${k}" aria-label="Serie hecha">✓</button></td></tr>`).join('')}
+    </tbody></table><div class="row" style="margin-top:6px"><button class="sm grow" data-a="addSet" data-e="${e}">+ Serie</button>${it.sets.length > 1 ? `<button class="sm ghost" data-a="delSet" data-e="${e}">− Serie</button>` : ''}</div></section>`; }).join('')}
+  <button style="width:100%" data-a="pickEx" data-for="active">+ Añadir ejercicio</button>
+  <button class="ghost danger" style="width:100%;margin-top:10px" data-a="discardWk">Descartar entreno</button>`;
+}
+let clockInt = null;
+function tickClock() { clearInterval(clockInt); const f = () => { const el = $('#clock'); if (!el || !S.active) return clearInterval(clockInt); const s = Math.floor((Date.now() - S.active.start) / 1000); el.textContent = `${Math.floor(s / 60)}:${pad(s % 60)}`; }; f(); clockInt = setInterval(f, 1000); }
+
+function startWorkout(rid) {
+  if (S.active) { location.hash = 'entreno'; return toast('Ya tienes un entreno en marcha'); }
+  const r = S.routines.find(x => x.id === rid);
+  S.active = { id: uid(), routineId: rid || null, name: r ? r.name : 'Entreno libre', start: Date.now(), date: todayKey(),
+    items: r ? r.items.map(i => ({ exId: i.exId, reps: i.reps, rest: num(i.rest) || 90, sets: [...Array(Math.max(1, num(i.sets)))].map(() => ({ w: '', r: '', done: false })) })) : [] };
+  save(); location.hash = 'entreno'; render();
+}
+
+/* Temporizador de descanso */
+let rest = null;
+function startRest(sec) {
+  stopRest(); rest = { end: Date.now() + sec * 1000 };
+  const el = document.createElement('div'); el.className = 'timer'; el.id = 'timer';
+  el.innerHTML = `<span class="mute small" style="color:inherit;opacity:.7">Descanso</span><span class="big num" id="tLeft"></span><button class="sm" data-a="restAdd">+15</button><button class="sm" data-a="restStop">Saltar</button>`;
+  document.body.appendChild(el);
+  const tick = () => { const l = Math.ceil((rest.end - Date.now()) / 1000);
+    if (l <= 0) { navigator.vibrate?.([200, 100, 200]); beep(); stopRest(); return; }
+    $('#tLeft').textContent = `${Math.floor(l / 60)}:${pad(l % 60)}`; };
+  tick(); rest.int = setInterval(tick, 250);
+}
+function stopRest() { if (rest) { clearInterval(rest.int); rest = null; } $('#timer')?.remove(); }
+function beep() { try { const a = new (window.AudioContext || window.webkitAudioContext)(), o = a.createOscillator(), g = a.createGain(); o.frequency.value = 880; o.connect(g); g.connect(a.destination); g.gain.setValueAtTime(.2, a.currentTime); o.start(); o.stop(a.currentTime + .35); } catch (e) {} }
+
+/* Selector de ejercicios */
+function exPicker(onPick) {
+  const draw = q => { q = (q || '').toLowerCase(); const list = S.exercises.filter(x => (x.name + ' ' + x.muscle).toLowerCase().includes(q));
+    const groups = {}; list.forEach(x => (groups[x.muscle] ||= []).push(x));
+    $('#exList').innerHTML = Object.entries(groups).map(([m, xs]) => `<h3 style="margin:14px 0 4px">${esc(m)}</h3><ul class="list">${xs.map(x => `<li><div class="t"><b>${esc(x.name)}</b><span>${esc(x.equip || '')}</span></div><button class="sm" data-a="exPick" data-id="${x.id}">Añadir</button></li>`).join('')}</ul>`).join('') || '<p class="empty">Ninguno. Créalo abajo.</p>'; };
+  sheet('Ejercicios', `<input id="exQ" type="search" placeholder="Buscar ejercicio o músculo"><div id="exList"></div>
+    <h3 style="margin-top:18px">Crear ejercicio</h3><form id="exNew" class="grid2" style="margin-top:6px"><input name="name" placeholder="Nombre" required><input name="muscle" placeholder="Músculo (ej. Pecho)" required><button class="grow" style="grid-column:1/-1">Crear y añadir</button></form>`, () => {
+      draw(''); $('#exQ').addEventListener('input', e => draw(e.target.value));
+      $('#exNew').addEventListener('submit', e => { e.preventDefault(); const fd = new FormData(e.target);
+        const x = { id: 'x-' + uid(), name: fd.get('name').trim(), muscle: fd.get('muscle').trim(), equip: '' }; S.exercises.push(x); save(); exPickCb(x.id); });
+    });
+  exPickCb = id => { closeSheet(); onPick(id); };
+}
+let exPickCb = null;
+
+/* Editor de rutinas */
+let rtDraft = null;
+function routineEditor(id) {
+  const r = S.routines.find(x => x.id === id);
+  rtDraft = r ? JSON.parse(JSON.stringify(r)) : { id: 'r-' + uid(), name: 'Nueva rutina', items: [] };
+  drawRt();
+}
+function drawRt() {
+  const R = rtDraft;
+  sheet('Rutina', `<label class="f" for="rtName">Nombre</label><input id="rtName" value="${esc(R.name)}">
+    <ul class="list" style="margin-top:10px">${R.items.map((it, i) => `<li style="flex-wrap:wrap"><div class="t" style="flex-basis:100%"><b>${i + 1}. ${esc(exOf(it.exId).name)}</b></div>
+      <label class="small grow">Series<input data-i="rt" data-n="${i}" data-k="sets" inputmode="numeric" value="${esc(it.sets)}"></label>
+      <label class="small grow">Reps<input data-i="rt" data-n="${i}" data-k="reps" value="${esc(it.reps)}"></label>
+      <label class="small grow">Desc. (s)<input data-i="rt" data-n="${i}" data-k="rest" inputmode="numeric" value="${esc(it.rest)}"></label>
+      <button class="ghost icon" data-a="rtMove" data-n="${i}" data-d="-1" aria-label="Subir">↑</button><button class="ghost icon" data-a="rtMove" data-n="${i}" data-d="1" aria-label="Bajar">↓</button><button class="ghost icon danger" data-a="rtDelEx" data-n="${i}" aria-label="Quitar">✕</button></li>`).join('') || '<li class="empty">Añade ejercicios.</li>'}</ul>
+    <button style="width:100%;margin-top:8px" data-a="pickEx" data-for="rt">+ Añadir ejercicio</button>
+    <div class="row" style="margin-top:14px">${S.routines.some(x => x.id === R.id) ? '<button class="danger" data-a="rtDel">Borrar</button>' : ''}<button class="pri grow" data-a="rtSave">Guardar rutina</button></div>`, () => {
+      $('#rtName').addEventListener('input', e => R.name = e.target.value); });
+}
+
+function showWorkout(id) {
+  const w = S.workouts.find(x => x.id === id); if (!w) return;
+  sheet(w.name, `<p class="mute small" style="margin-top:0">${esc(fmtDate(w.date))} · ${fmtDur(w.end - w.start)} · ${r0(volOf(w)).toLocaleString('es')} kg de volumen</p>
+    ${w.items.map(it => `<div class="card"><h3>${esc(exOf(it.exId).name)}</h3><div class="small" style="margin-top:4px">${it.sets.filter(s => s.done).map((s, k) => `<span class="tag" style="margin:2px">${k + 1}: ${r1(s.w)} kg × ${s.r}</span>`).join('') || '<span class="mute">Sin series</span>'}</div></div>`).join('')}
+    <button class="danger ghost" style="width:100%" data-a="delWk" data-id="${w.id}">Borrar entreno</button>`);
+}
+
+/* ===================== Vista: Garmin ===================== */
+VIEWS.garmin = () => {
+  const g = dayOf(cur).garmin || {}, b = burnOf(cur);
+  return `<section class="card">
+    <p class="small mute" style="margin-top:0">Abre Garmin Connect → <b>Calorías</b> del día y copia aquí los números. Las <b>activas</b> son las que suman a tu objetivo (incluyen ya los entrenos que grabes con el reloj).</p>
+    <div class="grid2">
+      <label class="f">Calorías activas<input data-i="gar" data-k="active" type="number" inputmode="numeric" value="${esc(g.active ?? '')}" placeholder="${b.acts ? r0(b.acts) : 'ej. 650'}"></label>
+      <label class="f">Calorías en reposo<input data-i="gar" data-k="resting" type="number" inputmode="numeric" value="${esc(g.resting ?? '')}" placeholder="ej. 1750"></label>
+      <label class="f">Pasos<input data-i="gar" data-k="steps" type="number" inputmode="numeric" value="${esc(g.steps ?? '')}" placeholder="ej. 9500"></label>
+      <div><label class="f">Total del día</label><div class="big" style="font-size:28px;padding-top:4px">${b.active + b.resting ? r0(b.active + b.resting) : '—'} <span class="small mute">kcal</span></div></div>
+    </div></section>
+  <h2>Actividades</h2>
+  <section class="card"><ul class="list">${(g.acts || []).map((a, i) => `<li><div class="t"><b>${esc(a.type)}</b><span>${a.min ? r0(a.min) + ' min' : ''}${a.km ? ' · ' + r1(a.km) + ' km' : ''}${a.hr ? ' · ' + r0(a.hr) + ' ppm' : ''}${a.km && a.min ? ' · ' + pace(a.min, a.km) + '/km' : ''}</span></div><span class="num nowrap" style="color:var(--fire)">${r0(a.kcal)} kcal</span><button class="ghost icon danger" data-a="delAct" data-i="${i}" aria-label="Borrar">✕</button></li>`).join('') || '<li class="empty">Sin actividades este día.</li>'}</ul>
+    <form id="actF" style="margin-top:8px"><div class="grid2">
+      <label class="f">Tipo<select name="type">${ACT_TYPES.map(t => `<option>${t}</option>`).join('')}</select></label>
+      <label class="f">Kcal<input name="kcal" type="number" inputmode="numeric" required></label>
+      <label class="f">Minutos<input name="min" type="number" inputmode="decimal"></label>
+      <label class="f">Km<input name="km" type="number" step="any" inputmode="decimal"></label>
+      <label class="f">FC media<input name="hr" type="number" inputmode="numeric"></label>
+      <div style="display:flex;align-items:flex-end"><button class="pri" style="width:100%">+ Añadir</button></div>
+    </div></form>
+    <p class="small mute">Si no rellenas “Calorías activas”, se usa la suma de estas actividades.</p></section>`;
+};
+const pace = (min, km) => { const s = min * 60 / km; return `${Math.floor(s / 60)}:${pad(Math.round(s % 60))}`; };
+afterRenderHook('garmin', () => {
+  $('#actF')?.addEventListener('submit', e => { e.preventDefault(); const fd = new FormData(e.target); const d = dayOf(cur, true);
+    (d.garmin.acts ||= []).push({ type: fd.get('type'), kcal: num(fd.get('kcal')), min: num(fd.get('min')), km: num(fd.get('km')), hr: num(fd.get('hr')) }); save(); render(); toast('Actividad añadida'); });
+});
+function afterRenderHook(view, fn) { const orig = VIEWS[view]; VIEWS[view] = () => { afterRender.push(fn); return orig(); }; }
+
+/* ===================== Vista: Progreso ===================== */
+VIEWS.progreso = () => {
+  const days = [...Array(14)].map((_, i) => addDays(todayKey(), i - 13));
+  const last7 = days.slice(7);
+  const avg = f => { const v = last7.map(f).filter(x => x > 0); return v.length ? r0(v.reduce((a, b) => a + b, 0) / v.length) : '—'; };
+  const wk7 = S.workouts.filter(w => last7.includes(w.date));
+  const bal7 = last7.filter(k => burnOf(k).resting && dayItems(k).length).map(k => eatenOf(k).kcal - burnOf(k).active - burnOf(k).resting);
+  const prs = {}; S.workouts.forEach(w => w.items.forEach(it => it.sets.filter(s => s.done).forEach(s => { const v = e1rm(num(s.w), num(s.r)); if (v > (prs[it.exId]?.v || 0)) prs[it.exId] = { v, s, date: w.date }; })));
+  const wts = Object.entries(S.days).filter(([, d]) => d.weight).sort(([a], [b]) => a < b ? -1 : 1).slice(-30);
+  afterRender.push(drawCharts);
+  return `<section class="card"><h3>Últimos 7 días</h3><div class="grid2" style="margin-top:10px">
+    <div><div class="mute small">Media comida <span class="small">(días apuntados)</span></div><div class="big" style="font-size:26px">${avg(k => eatenOf(k).kcal)} <span class="small mute">kcal</span></div></div>
+    <div><div class="mute small">Media activas Garmin</div><div class="big" style="font-size:26px;color:var(--fire)">${avg(k => burnOf(k).active)} <span class="small mute">kcal</span></div></div>
+    <div><div class="mute small">Entrenos</div><div class="big" style="font-size:26px">${wk7.length}</div></div>
+    <div><div class="mute small">Balance medio real</div><div class="big" style="font-size:26px">${bal7.length ? (bal7.reduce((a, b) => a + b, 0) / bal7.length > 0 ? '+' : '') + r0(bal7.reduce((a, b) => a + b, 0) / bal7.length) : '—'}</div><div class="small mute">${bal7.length ? `≈ ${r1(bal7.reduce((a, b) => a + b, 0) / 7700)} kg en ${bal7.length} días` : 'Rellena kcal en reposo'}</div></div>
+  </div></section>
+  <h2>Comido vs. objetivo (14 días)</h2>
+  <section class="card"><div class="fig" id="chK"><svg></svg></div><div class="legend"><span><i class="dot" style="background:var(--food)"></i>Comido</span><span><i class="dot" style="background:var(--fire)"></i>Objetivo (base + Garmin)</span></div></section>
+  <h2>Peso</h2>
+  <section class="card"><form id="wF" class="row"><input id="wIn" type="number" step="0.1" inputmode="decimal" placeholder="Peso de hoy (kg)" value="${esc(dayOf(todayKey()).weight || '')}"><button class="pri">Guardar</button></form>
+    ${wts.length > 1 ? '<div class="fig" id="chW" style="height:160px;margin-top:10px"><svg></svg></div>' : '<p class="small mute">Registra tu peso varios días para ver la tendencia.</p>'}</section>
+  <h2>Récords (1RM estimado)</h2>
+  <section class="card"><ul class="list">${Object.entries(prs).sort((a, b) => b[1].v - a[1].v).map(([id, p]) => `<li><div class="t"><b>${esc(exOf(id).name)}</b><span>${r1(p.s.w)} kg × ${p.s.r} · ${esc(fmtDate(p.date))}</span></div><span class="num nowrap">${r1(p.v)} kg</span></li>`).join('') || '<li class="empty">Completa entrenos para ver tus marcas.</li>'}</ul></section>`;
+};
+afterRenderHook('progreso', () => {
+  $('#wF')?.addEventListener('submit', e => { e.preventDefault(); const v = num($('#wIn').value); if (!v) return; dayOf(todayKey(), true).weight = v; S.profile.weight = v; save(); toast('Peso guardado'); render(); });
+});
+let chartRO = null;
+function drawCharts() {
+  chartRO?.disconnect(); chartRO = new ResizeObserver(() => { drawK(); drawW(); });
+  ['#chK', '#chW'].forEach(s => $(s) && chartRO.observe($(s)));
+}
+function drawK() {
+  const box = $('#chK'); if (!box) return; const svg = $('svg', box), W = box.clientWidth, H = box.clientHeight;
+  const days = [...Array(14)].map((_, i) => addDays(todayKey(), i - 13)), data = days.map(k => ({ k, e: eatenOf(k).kcal, t: balanceOf(k).target }));
+  const max = Math.max(500, ...data.map(d => Math.max(d.e, d.t))) * 1.1, pl = 34, pb = 20, bw = (W - pl) / 14;
+  const y = v => (H - pb) - v / max * (H - pb - 6);
+  const ticks = [0, max / 2, max].map(v => Math.round(v / 100) * 100);
+  svg.innerHTML = ticks.map(t => `<line x1="${pl}" x2="${W}" y1="${y(t)}" y2="${y(t)}" stroke="var(--line)"/><text x="${pl - 4}" y="${y(t) + 4}" text-anchor="end" font-size="11" fill="var(--mute)">${t}</text>`).join('')
+    + data.map((d, i) => `<rect x="${pl + i * bw + bw * .18}" y="${y(d.e)}" width="${bw * .64}" height="${Math.max(0, H - pb - y(d.e))}" rx="3" fill="var(--food)" opacity="${d.k === todayKey() ? 1 : .75}"/>`).join('')
+    + `<polyline fill="none" stroke="var(--fire)" stroke-width="2.5" points="${data.map((d, i) => `${pl + i * bw + bw / 2},${y(d.t)}`).join(' ')}"/>`
+    + data.map((d, i) => (W < 520 ? i % 2 === 1 : true) ? `<text x="${pl + i * bw + bw / 2}" y="${H - 5}" text-anchor="middle" font-size="11" fill="var(--mute)">${dateOf(d.k).getDate()}</text>` : '').join('');
+}
+function drawW() {
+  const box = $('#chW'); if (!box) return; const svg = $('svg', box), W = box.clientWidth, H = box.clientHeight;
+  const pts = Object.entries(S.days).filter(([, d]) => d.weight).sort(([a], [b]) => a < b ? -1 : 1).slice(-30).map(([k, d]) => ({ k, v: d.weight }));
+  const lo = Math.min(...pts.map(p => p.v)) - .5, hi = Math.max(...pts.map(p => p.v)) + .5, pl = 34, pb = 18;
+  const x = i => pl + i / (pts.length - 1) * (W - pl - 10), y = v => 6 + (hi - v) / (hi - lo) * (H - pb - 6);
+  svg.innerHTML = [lo, (lo + hi) / 2, hi].map(t => `<line x1="${pl}" x2="${W}" y1="${y(t)}" y2="${y(t)}" stroke="var(--line)"/><text x="${pl - 4}" y="${y(t) + 4}" text-anchor="end" font-size="11" fill="var(--mute)">${r1(t)}</text>`).join('')
+    + `<polyline fill="none" stroke="var(--ink)" stroke-width="2" points="${pts.map((p, i) => `${x(i)},${y(p.v)}`).join(' ')}"/>`
+    + pts.map((p, i) => `<circle cx="${x(i)}" cy="${y(p.v)}" r="3.5" fill="var(--fire)"/>`).join('')
+    + `<text x="${pl}" y="${H - 3}" font-size="11" fill="var(--mute)">${esc(fmtDate(pts[0].k))}</text><text x="${W - 4}" y="${H - 3}" text-anchor="end" font-size="11" fill="var(--mute)">${esc(fmtDate(pts[pts.length - 1].k))}</text>`;
+}
+
+/* ===================== Vista: Ajustes ===================== */
+VIEWS.ajustes = () => {
+  const p = S.profile, g = S.goals, sug = suggest();
+  return `<section class="card"><h3>Tú</h3><div class="grid2">
+    <label class="f">Sexo<select data-i="prof" data-k="sex"><option value="h" ${p.sex === 'h' ? 'selected' : ''}>Hombre</option><option value="m" ${p.sex === 'm' ? 'selected' : ''}>Mujer</option></select></label>
+    <label class="f">Edad<input data-i="prof" data-k="age" type="number" inputmode="numeric" value="${esc(p.age)}"></label>
+    <label class="f">Altura (cm)<input data-i="prof" data-k="height" type="number" inputmode="numeric" value="${esc(p.height)}"></label>
+    <label class="f">Peso (kg)<input data-i="prof" data-k="weight" type="number" step="0.1" inputmode="decimal" value="${esc(p.weight)}"></label>
+    <label class="f" style="grid-column:1/-1">Objetivo<select data-i="prof" data-k="goal"><option value="perder" ${p.goal === 'perder' ? 'selected' : ''}>Perder grasa (−20 %)</option><option value="mantener" ${p.goal === 'mantener' ? 'selected' : ''}>Mantener</option><option value="ganar" ${p.goal === 'ganar' ? 'selected' : ''}>Ganar músculo (+10 %)</option></select></label></div>
+    <p class="small mute">Sugerencia (Mifflin-St Jeor × 1,2 sin ejercicio, porque el ejercicio lo suma Garmin): <b style="color:var(--ink)">${sug.kcal} kcal · P ${sug.p} · C ${sug.c} · G ${sug.f}</b></p>
+    <button style="width:100%" data-a="applySug">Usar la sugerencia</button></section>
+  <section class="card"><h3>Objetivos diarios</h3><div class="grid2">
+    <label class="f">Kcal base<input data-i="goal" data-k="kcal" type="number" inputmode="numeric" value="${esc(g.kcal)}"></label>
+    <label class="f">Proteína (g)<input data-i="goal" data-k="p" type="number" inputmode="numeric" value="${esc(g.p)}"></label>
+    <label class="f">Carbohidratos (g)<input data-i="goal" data-k="c" type="number" inputmode="numeric" value="${esc(g.c)}"></label>
+    <label class="f">Grasa (g)<input data-i="goal" data-k="f" type="number" inputmode="numeric" value="${esc(g.f)}"></label>
+    <label class="f" style="grid-column:1/-1">Cuánto sumar de las calorías activas de Garmin<select data-i="goal" data-k="burnPct">${[100, 75, 50, 0].map(v => `<option value="${v}" ${num(g.burnPct) === v ? 'selected' : ''}>${v} %${v === 75 ? ' (prudente: los relojes suelen sobrestimar)' : v === 0 ? ' (no sumar)' : ''}</option>`).join('')}</select></label></div></section>
+  <section class="card"><h3>Copia de seguridad</h3><p class="small mute">Tus datos se guardan solo en este móvil. Descarga una copia de vez en cuando.</p>
+    <div class="grid2"><button data-a="export">Descargar copia</button><label class="btn" for="impF" style="cursor:pointer">Restaurar copia</label></div><input id="impF" type="file" accept="application/json,.json" hidden>
+    <button class="ghost danger" style="width:100%;margin-top:10px" data-a="reset">Borrar todos los datos</button></section>
+  <p class="small mute" style="text-align:center">Forja · datos de alimentos de Open Food Facts (ODbL)</p>`;
+};
+function suggest() {
+  const p = S.profile, w = num(p.weight), bmr = 10 * w + 6.25 * num(p.height) - 5 * num(p.age) + (p.sex === 'h' ? 5 : -161);
+  const kcal = Math.round(bmr * 1.2 * (p.goal === 'perder' ? .8 : p.goal === 'ganar' ? 1.1 : 1) / 10) * 10;
+  const pr = Math.round(w * (p.goal === 'perder' ? 2.2 : 1.8)), f = Math.round(w * .9), c = Math.max(0, Math.round((kcal - pr * 4 - f * 9) / 4));
+  return { kcal, p: pr, c, f };
+}
+afterRenderHook('ajustes', () => {
+  $('#impF')?.addEventListener('change', async e => { const file = e.target.files[0]; if (!file) return;
+    try { const d = JSON.parse(await file.text()); if (!d || !d.days) throw 0; S = Object.assign(fresh(), d); save(); toast('Copia restaurada'); render(); } catch (err) { toast('Ese archivo no es una copia válida de Forja'); } });
+});
+
+/* ===================== Acciones ===================== */
+const ACT = {
+  go: b => { location.hash = b.dataset.h; },
+  close: () => closeSheet(),
+  day: b => { cur = addDays(cur, +b.dataset.n); render(); },
+  today: () => { cur = todayKey(); render(); },
+  addFood: b => openFoodSearch(b.dataset.m),
+  fsTab: b => fsTab(+b.dataset.t),
+  pickFood: b => { const f = fsList(b.dataset.src)[+b.dataset.i]; if (f) qtySheet(f, $('#fsMeal')?.value || guessMeal()); },
+  qSet: b => { $('#qG').value = b.dataset.g; $('#qG').dispatchEvent(new Event('input')); },
+  qOk: () => { const g = num($('#qG').value), m = $('#qM').value; if (!g) return toast('Pon una cantidad');
+    if (qCtx.edit) { const d = dayOf(cur, true), { meal, i } = qCtx.edit; const it = d.meals[meal].splice(i, 1)[0]; it.g = g; (d.meals[m] ||= []).push(it); save(); }
+    else addItem(qCtx.food, m, g);
+    closeSheet(); toast(qCtx.edit ? 'Guardado' : 'Añadido'); render(); },
+  qDel: () => { const { meal, i } = qCtx.edit; dayOf(cur, true).meals[meal].splice(i, 1); save(); closeSheet(); render(); },
+  editItem: b => { const it = dayOf(cur).meals[b.dataset.m][+b.dataset.i]; qtySheet(foodOf(it.fid), b.dataset.m, { meal: b.dataset.m, i: +b.dataset.i, g: it.g }); },
+  newFood: () => newFoodSheet(),
+  eatPlan: b => { const p = planFor(cur), m = b.dataset.m, i = +b.dataset.i, it = p.meals[m][i]; addItem(foodOf(it.fid), m, it.g, `${p.id}:${m}:${i}`); render(); },
+  eatAll: b => { const p = planFor(cur), m = b.dataset.m, items = dayOf(cur).meals[m] || [];
+    (p.meals[m] || []).forEach((it, i) => { const tag = `${p.id}:${m}:${i}`; if (!items.some(x => x.plan === tag)) addItem(foodOf(it.fid), m, it.g, tag); }); render(); },
+  savePlan: () => { const d = dayOf(cur); if (!dayItems(cur).length) return toast('Primero apunta lo que comes ese día');
+    sheet('Guardar como plan', `<form id="spF"><label class="f">Nombre del plan<input name="n" required value="Día ${esc(DOW[dateOf(cur).getDay()].toLowerCase())}"></label><button class="food" style="width:100%;margin-top:12px">Guardar plan</button></form>`, () => {
+      $('#spF').addEventListener('submit', e => { e.preventDefault(); const meals = {}; MEALS.forEach(([m]) => meals[m] = (d.meals[m] || []).map(x => ({ fid: x.fid, g: x.g })));
+        S.plans.push({ id: 'p-' + uid(), name: new FormData(e.target).get('n').trim(), meals }); save(); closeSheet(); toast('Plan guardado. Asígnalo a días de la semana.'); render(); }); }); },
+  applyPlan: b => { const p = S.plans.find(x => x.id === b.dataset.id); S.planWeek[dateOf(cur).getDay()] = p.id; save(); toast(`“${p.name}” asignado a los ${DOW[dateOf(cur).getDay()].toLowerCase()}`); render(); },
+  delPlan: b => { S.plans = S.plans.filter(x => x.id !== b.dataset.id); Object.keys(S.planWeek).forEach(k => { if (S.planWeek[k] === b.dataset.id) delete S.planWeek[k]; }); save(); render(); },
+  startWk: b => startWorkout(b.dataset.id),
+  doneSet: b => { const it = S.active.items[+b.dataset.e], s = it.sets[+b.dataset.s], prev = lastSetsOf(it.exId, S.active.id)[+b.dataset.s];
+    const before = it.sets[+b.dataset.s - 1];
+    if (!s.done) { if (s.w === '') s.w = prev ? prev.w : before ? before.w : ''; if (s.r === '' && !prev && before) s.r = before.r; if (s.r === '') s.r = prev ? prev.r : String(it.reps || '').split('-').pop(); if (s.w === '') s.w = '0'; }
+    s.done = !s.done; save(); render(); if (s.done) startRest(it.rest || 90); },
+  addSet: b => { const it = S.active.items[+b.dataset.e], l = it.sets[it.sets.length - 1]; it.sets.push({ w: l ? l.w : '', r: l ? l.r : '', done: false }); save(); render(); },
+  delSet: b => { S.active.items[+b.dataset.e].sets.pop(); save(); render(); },
+  exMenu: b => { const e = +b.dataset.e; sheet(exOf(S.active.items[e].exId).name, `<div class="grid2"><button data-a="exMv" data-e="${e}" data-d="-1">↑ Subir</button><button data-a="exMv" data-e="${e}" data-d="1">↓ Bajar</button></div><button class="danger" style="width:100%;margin-top:10px" data-a="exDel" data-e="${e}">Quitar ejercicio</button>`); },
+  exMv: b => { const a = S.active.items, e = +b.dataset.e, t = e + +b.dataset.d; if (t >= 0 && t < a.length) [a[e], a[t]] = [a[t], a[e]]; save(); closeSheet(); render(); },
+  exDel: b => { S.active.items.splice(+b.dataset.e, 1); save(); closeSheet(); render(); },
+  pickEx: b => exPicker(id => { if (b.dataset.for === 'rt') { rtDraft.items.push({ exId: id, sets: 3, reps: '8-12', rest: 90 }); drawRt(); } else { S.active.items.push({ exId: id, reps: '', rest: 90, sets: [{ w: '', r: '', done: false }] }); save(); render(); } }),
+  exPick: b => exPickCb && exPickCb(b.dataset.id),
+  finishWk: () => { const A = S.active; A.items.forEach(i => i.sets = i.sets.filter(s => s.done)); A.items = A.items.filter(i => i.sets.length);
+    if (!A.items.length) return toast('Marca al menos una serie con ✓');
+    A.end = Date.now(); S.workouts.push(A); S.active = null; stopRest(); save(); toast('¡Entreno guardado!'); location.hash = 'entreno'; render(); },
+  discardWk: b => { if (b.dataset.sure) { S.active = null; stopRest(); save(); render(); } else { b.dataset.sure = 1; b.textContent = 'Toca otra vez para descartar'; } },
+  restAdd: () => { if (rest) rest.end += 15000; },
+  restStop: () => stopRest(),
+  showWk: b => showWorkout(b.dataset.id),
+  delWk: b => { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Toca otra vez para borrar'; return; } S.workouts = S.workouts.filter(w => w.id !== b.dataset.id); save(); closeSheet(); render(); },
+  editRt: b => routineEditor(b.dataset.id),
+  rtMove: b => { const a = rtDraft.items, i = +b.dataset.n, t = i + +b.dataset.d; if (t >= 0 && t < a.length) [a[i], a[t]] = [a[t], a[i]]; drawRt(); },
+  rtDelEx: b => { rtDraft.items.splice(+b.dataset.n, 1); drawRt(); },
+  rtSave: () => { const i = S.routines.findIndex(x => x.id === rtDraft.id); rtDraft.name = rtDraft.name.trim() || 'Rutina'; if (i >= 0) S.routines[i] = rtDraft; else S.routines.push(rtDraft); save(); closeSheet(); render(); toast('Rutina guardada'); },
+  rtDel: b => { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = '¿Seguro?'; return; } S.routines = S.routines.filter(x => x.id !== rtDraft.id); Object.keys(S.routineWeek).forEach(k => { if (S.routineWeek[k] === rtDraft.id) delete S.routineWeek[k]; }); save(); closeSheet(); render(); },
+  delAct: b => { dayOf(cur, true).garmin.acts.splice(+b.dataset.i, 1); save(); render(); },
+  applySug: () => { Object.assign(S.goals, suggest()); save(); render(); toast('Objetivos actualizados'); },
+  export: () => { const blob = new Blob([JSON.stringify(S)], { type: 'application/json' }), a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `forja-copia-${todayKey()}.json`; document.body.appendChild(a); a.click(); a.remove(); },
+  reset: b => { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Toca otra vez: se borrará todo'; return; } S = fresh(); save(); render(); }
+};
+document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && ACT[b.dataset.a]) { e.preventDefault(); ACT[b.dataset.a](b, e); } });
+
+/* Entradas */
+document.addEventListener('change', e => {
+  const t = e.target, i = t.dataset.i; if (!i) return;
+  if (i === 'planWeek') { if (t.value) S.planWeek[t.dataset.d] = t.value; else delete S.planWeek[t.dataset.d]; }
+  else if (i === 'rtWeek') { if (t.value) S.routineWeek[t.dataset.d] = t.value; else delete S.routineWeek[t.dataset.d]; }
+  else if (i === 'prof') { S.profile[t.dataset.k] = t.type === 'number' ? num(t.value) : t.value; save(); return render(); }
+  else if (i === 'goal') { S.goals[t.dataset.k] = num(t.value); }
+  else if (i === 'gar') { const g = dayOf(cur, true).garmin; if (t.value === '') delete g[t.dataset.k]; else g[t.dataset.k] = num(t.value); save(); return render(); }
+  save();
+});
+document.addEventListener('input', e => {
+  const t = e.target, i = t.dataset.i;
+  if (i === 'set') { S.active.items[+t.dataset.e].sets[+t.dataset.s][t.dataset.k] = t.value.replace(',', '.'); save(); }
+  else if (i === 'rt') { rtDraft.items[+t.dataset.n][t.dataset.k] = t.dataset.k === 'reps' ? t.value : num(t.value); }
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
+
+/* Arranque */
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+document.addEventListener('visibilitychange', () => { if (!document.hidden && cur !== todayKey() && viewName() === 'hoy') { cur = todayKey(); render(); } });
+render();
+}

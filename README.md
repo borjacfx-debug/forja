@@ -1,0 +1,28 @@
+# Forja — dieta, gimnasio y Garmin en una app
+
+Web app instalable (PWA) que junta:
+
+- **Entreno estilo Hevy**: rutinas, plan semanal, registro de series (kg × reps) con lo que hiciste la última vez, temporizador de descanso, historial y récords (1RM estimado).
+- **Dieta estilo FatSecret**: buscador de alimentos de Open Food Facts (por nombre o código de barras), alimentos propios, macros, y **planes de dieta** asignados a días de la semana que se marcan como comidos con un toque.
+- **Garmin Forerunner**: apuntas a mano las calorías activas, las de reposo, los pasos y las actividades. Las calorías activas se suman a tu objetivo del día, y puedes configurar qué porcentaje se suma.
+- **Progreso**: comido vs. objetivo, balance real con Garmin, peso y récords.
+
+Los datos se guardan en el propio móvil (localStorage). Haz copias desde Ajustes → Descargar copia.
+
+## Ponerla en el móvil
+
+Tiene que estar servida por **https** para poder instalarse. Lo más fácil:
+
+1. **Netlify Drop**: entra en https://app.netlify.com/drop y arrastra la carpeta `forja`. Te da una URL https.
+2. O **GitHub Pages**: sube la carpeta a un repo → Settings → Pages → rama `main`.
+
+Después abre la URL en el móvil:
+- **iPhone (Safari)**: Compartir → *Añadir a pantalla de inicio*.
+- **Android (Chrome)**: menú ⋮ → *Instalar app*.
+
+## Probar en el ordenador
+
+```bash
+cd forja && python3 -m http.server 8000
+```
+y abre http://localhost:8000
