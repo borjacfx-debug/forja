@@ -449,12 +449,14 @@ function syncWarmups(force) {
     if (it.wuOk && !force) return; it.wuOk = true;
     const wu = it.sets.filter(x => x.wu); if (wu.some(x => x.done) || (!wu.length && it.sets.some(x => x.done))) return;
     if (!force && wu.length) return;
-    it.sets = [...wuSets(it.exId, A.routineId), ...it.sets.filter(x => !x.wu)];
+    it.sets = [...wuSets(it.exId, A.routineId, it.wu), ...it.sets.filter(x => !x.wu)];
   });
   save();
 }
-function wuSets(exId, rid) {
+// custom: aproximaciones propias del ejercicio en la rutina, [[% del peso, reps], ...] (0 = máquina sin discos)
+function wuSets(exId, rid, custom) {
   const ex = exOf(exId), n = num(S.warmups);
+  if (n && Array.isArray(custom) && custom.length) return custom.map(() => ({ w: '', r: '', done: false, wu: true }));
   if (!n || ['p-estabilidad', 'p-movilidad', 'p-bici'].includes(rid) || ['Cardio', 'Movilidad', 'Core'].includes(ex.muscle) || ex.equip === 'Peso corporal') return [];
   return [...Array(n)].map(() => ({ w: '', r: '', done: false, wu: true }));
 }
@@ -463,8 +465,10 @@ function wuRest(it, k) { const n = it.sets.filter(x => x.wu).length, i = it.sets
 function setInfo(it, k, prev) {
   const s = it.sets[k], nwu = it.sets.filter(x => x.wu).length;
   if (s.wu) {
-    const first = it.sets.find(x => !x.wu), base = num(first?.w) || num(prev[0]?.w), pct = (WU_PCT[nwu] || WU_PCT[2])[k] ?? .6;
-    return { wu: true, label: 'C' + (k + 1), prevTxt: Math.round(pct * 100) + ' %', wPh: base ? String(r25(base * pct)) : '', rPh: String((WU_REPS[nwu] || WU_REPS[2])[k] ?? 5) };
+    const first = it.sets.find(x => !x.wu), base = num(first?.w) || num(prev[0]?.w), c = Array.isArray(it.wu) && it.wu[k];
+    const pct = c ? num(c[0]) : (WU_PCT[nwu] || WU_PCT[2])[k] ?? .6, reps = c ? c[1] : (WU_REPS[nwu] || WU_REPS[2])[k] ?? 5;
+    if (!pct) return { wu: true, label: 'C' + (k + 1), prevTxt: 'sin discos', wPh: '0', rPh: String(reps) };
+    return { wu: true, label: 'C' + (k + 1), prevTxt: Math.round(pct * 100) + ' %', wPh: base ? String(r25(base * pct)) : '', rPh: String(reps) };
   }
   const m = k - nwu, p = prev[m];
   return { wu: false, label: String(m + 1), prevTxt: p ? r1(p.w) + '×' + p.r : '—', wPh: p ? String(r1(p.w)) : '', rPh: p ? String(p.r) : String(it.reps || '').split('-').pop() };
@@ -512,7 +516,7 @@ function workoutView() {
   ${A.note ? `<details class="card small"><summary style="cursor:pointer"><b>Notas de la sesión</b></summary><p style="margin:6px 0 0;white-space:pre-line">${esc(A.note)}</p></details>` : ''}
   ${A.items.map((it, e) => { const prev = lastSetsOf(it.exId, A.id); return `<section class="card ex"><div class="row"><div class="grow"><h3>${esc(exOf(it.exId).name)}</h3><div class="mute small">${it.reps ? 'Objetivo ' + esc(it.reps) + ' reps · ' : ''}${it.rir ? 'RIR ' + esc(it.rir) + ' · ' : ''}descanso ${restTxt(it.rest || 90)}</div>${progHint(it, prev)}</div><button class="ghost icon" data-a="exMenu" data-e="${e}" aria-label="Opciones">⋯</button></div>
     ${it.tech ? `<details class="small" style="margin-top:4px"><summary style="cursor:pointer;color:var(--mute)">Técnica</summary><p style="margin:6px 0 0">${esc(it.tech)}</p></details>` : ''}
-    ${it.sets.some(x => x.wu) ? '<p class="small mute" style="margin:6px 0 0">C1 y C2 son de aproximación: no cuentan como series.</p>' : ''}
+    ${(n => n ? `<p class="small mute" style="margin:6px 0 0">${n === 1 ? 'C1 es de aproximación: no cuenta' : [...Array(n)].map((_, j) => 'C' + (j + 1)).join(', ').replace(/, (C\d)$/, ' y $1') + ' son de aproximación: no cuentan'} como series.</p>` : '')(it.sets.filter(x => x.wu).length)}
     <table class="sets"><thead><tr><th>Serie</th><th>Anterior</th><th>kg</th><th>Reps</th><th></th></tr></thead><tbody>
     ${it.sets.map((s, k) => { const I = setInfo(it, k, prev); return `<tr class="${s.done ? 'done' : ''}${I.wu ? ' wu' : ''}"><td class="num" ${I.wu ? 'title="Aproximación"' : ''}>${I.label}</td><td class="prev">${esc(I.prevTxt)}</td><td><input data-i="set" data-e="${e}" data-s="${k}" data-k="w" inputmode="decimal" value="${esc(s.w)}" placeholder="${esc(I.wPh)}" aria-label="Kilos ${I.wu ? 'aproximación' : 'serie'} ${esc(I.label)}"></td><td><input data-i="set" data-e="${e}" data-s="${k}" data-k="r" inputmode="numeric" value="${esc(s.r)}" placeholder="${esc(I.rPh)}" aria-label="Repeticiones ${I.wu ? 'aproximación' : 'serie'} ${esc(I.label)}"></td><td><button class="chk" data-a="doneSet" data-e="${e}" data-s="${k}" aria-label="Serie hecha">✓</button></td></tr>`; }).join('')}
     </tbody></table><div class="row" style="margin-top:6px"><button class="sm grow" data-a="addSet" data-e="${e}">+ Serie</button>${it.sets.filter(x => !x.wu).length > 1 ? `<button class="sm ghost" data-a="delSet" data-e="${e}">− Serie</button>` : ''}</div></section>`; }).join('')}
@@ -527,7 +531,7 @@ function startWorkout(rid) {
   if (S.active) { location.hash = 'entreno'; return toast('Ya tienes un entreno en marcha'); }
   const r = S.routines.find(x => x.id === rid);
   S.active = { id: uid(), routineId: rid || null, name: r ? r.name : 'Entreno libre', start: Date.now(), date: todayKey(),
-    note: r?.note || '', items: r ? r.items.map(i => ({ exId: i.exId, reps: i.reps, rir: i.rir || '', tech: i.tech || '', rest: num(i.rest) || 90, sets: [...wuSets(i.exId, rid), ...[...Array(Math.max(1, num(i.sets)))].map(() => ({ w: '', r: '', done: false }))] })) : [] };
+    note: r?.note || '', items: r ? r.items.map(i => ({ exId: i.exId, reps: i.reps, rir: i.rir || '', tech: i.tech || '', rest: num(i.rest) || 90, ...(i.wu ? { wu: i.wu } : {}), sets: [...wuSets(i.exId, rid, i.wu), ...[...Array(Math.max(1, num(i.sets)))].map(() => ({ w: '', r: '', done: false }))] })) : [] };
   save(); location.hash = 'entreno'; render();
 }
 
@@ -817,7 +821,7 @@ VIEWS.ajustes = () => {
   <section class="card"><h3>Copia de seguridad</h3><p class="small mute">Tus datos se guardan solo en este móvil. Descarga una copia de vez en cuando.</p>
     <div class="grid2"><button data-a="export">Descargar copia</button><label class="btn" for="impF" style="cursor:pointer">Restaurar copia</label></div><input id="impF" type="file" accept="application/json,.json" hidden>
     <button class="ghost danger" style="width:100%;margin-top:10px" data-a="reset">Borrar todos los datos</button></section>
-  <p class="small mute" style="text-align:center">Forja <b>versión 15</b> · datos de alimentos de Open Food Facts (ODbL)</p>`;
+  <p class="small mute" style="text-align:center">Forja <b>versión 16</b> · datos de alimentos de Open Food Facts (ODbL)</p>`;
 };
 function suggest() {
   const p = S.profile, w = num(p.weight), bmr = 10 * w + 6.25 * num(p.height) - 5 * num(p.age) + (p.sex === 'h' ? 5 : -161);
@@ -844,7 +848,7 @@ function importPlan(d) {
   if (d.profile) Object.assign(S.profile, d.profile);
   save();
   const nr = (d.routines || []).length, np = (d.plans || []).length;
-  return 'Cargado: ' + [nr && `${nr} rutinas`, np && `${np} días de dieta`].filter(Boolean).join(' y ');
+  return 'Cargado: ' + [nr && `${nr} ${nr === 1 ? 'rutina' : 'rutinas'}`, np && `${np} ${np === 1 ? 'día' : 'días'} de dieta`].filter(Boolean).join(' y ');
 }
 afterRenderHook('ajustes', () => {
   $('#planF')?.addEventListener('change', async e => { const file = e.target.files[0]; if (!file) return;
@@ -956,7 +960,10 @@ document.addEventListener('change', e => {
 });
 document.addEventListener('input', e => {
   const t = e.target, i = t.dataset.i;
-  if (i === 'set') { S.active.items[+t.dataset.e].sets[+t.dataset.s][t.dataset.k] = t.value.replace(',', '.'); save(); }
+  if (i === 'set') { const e = +t.dataset.e, it = S.active.items[e]; it.sets[+t.dataset.s][t.dataset.k] = t.value.replace(',', '.'); save();
+    // al escribir el peso de trabajo, actualiza al momento el peso sugerido de las aproximaciones
+    if (t.dataset.k === 'w' && it.sets[+t.dataset.s] === it.sets.find(x => !x.wu)) { const prev = lastSetsOf(it.exId, S.active.id);
+      it.sets.forEach((x, k) => { if (!x.wu) return; const el = document.querySelector(`[data-i="set"][data-e="${e}"][data-s="${k}"][data-k="w"]`); if (el) el.placeholder = setInfo(it, k, prev).wPh; }); } }
   else if (i === 'rcg') { rc.items[+t.dataset.n].g = num(t.value); }
   else if (i === 'rt') { rtDraft.items[+t.dataset.n][t.dataset.k] = t.dataset.k === 'reps' ? t.value : num(t.value); }
 });
