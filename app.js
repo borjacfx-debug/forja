@@ -101,7 +101,7 @@ window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); }
 /* ===================== Componentes ===================== */
 function ring(pct, over) {
   const C = 2 * Math.PI * 52, p = Math.max(0, Math.min(1, pct));
-  return `<svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="52" fill="none" stroke="var(--line)" stroke-width="12"/><circle cx="60" cy="60" r="52" fill="none" stroke="${over ? '#d23b2b' : 'var(--food)'}" stroke-width="12" stroke-linecap="round" stroke-dasharray="${C * p} ${C}"/></svg>`;
+  return `<svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="52" fill="none" stroke="var(--line)" stroke-width="12"/>${p > 0 ? `<circle cx="60" cy="60" r="52" fill="none" stroke="${over ? '#d23b2b' : 'var(--food)'}" stroke-width="12" stroke-linecap="round" stroke-dasharray="${C * p} ${C}"/>` : ''}</svg>`;
 }
 const macroBar = (lbl, val, goal, color) => `<div><div class="lbl"><span>${lbl}</span><span class="num nowrap">${r0(val)}/${r0(goal)} g</span></div><div class="bar"><i style="width:${Math.min(100, goal ? val / goal * 100 : 0)}%;background:${color}"></i></div></div>`;
 const itemRow = (it, meal, i) => { const f = foodOf(it.fid), m = itemMacros(it); return `<li><div class="t"><b>${esc(f.name)}</b><span>${r0(it.g)} g${f.brand ? ' · ' + esc(f.brand) : ''} · P ${r0(m.p)} · C ${r0(m.c)} · G ${r0(m.f)}</span></div><span class="num nowrap">${r0(m.kcal)} kcal</span><button class="ghost icon" data-a="editItem" data-m="${meal}" data-i="${i}" aria-label="Editar">✎</button></li>`; };
