@@ -12,7 +12,7 @@ const fresh = () => ({
   v: 1,
   profile: { sex: 'h', age: 30, height: 175, weight: 75, goal: 'perder' },
   goals: { kcal: 2000, p: 150, c: 200, f: 65, burnPct: 100 },
-  foods: {}, recent: [], usage: {}, days: {},
+  foods: {}, recent: [], usage: {}, days: {}, store: 'mercadona',
   plans: [], planWeek: {},
   exercises: SEED.exercises, routines: SEED.routines,
   routineWeek: { 1: 'r-torso', 3: 'r-pierna', 5: 'r-torso' },
@@ -198,7 +198,7 @@ const OFF_FIELDS = 'code,product_name,product_name_es,brands,nutriments,serving_
 function offToFood(p) {
   const n = p.nutriments || {};
   const kcal = n['energy-kcal_100g'] ?? (n['energy_100g'] ? n['energy_100g'] / 4.184 : null);
-  if (kcal == null) return null;
+  if (kcal == null || (!kcal && !n.proteins_100g && !n.carbohydrates_100g && !n.fat_100g)) return null;
   return { id: 'off:' + p.code, code: p.code, src: 'off', name: (p.product_name_es || p.product_name || 'Sin nombre').trim(), brand: brandOf(p.brands),
     kcal: r1(kcal), p: r1(n.proteins_100g), c: r1(n.carbohydrates_100g), f: r1(n.fat_100g), serving: num(p.serving_quantity) || 0 };
 }
@@ -214,11 +214,32 @@ async function offQuery(q) {
   try { const r = await fetch(url, { signal: ctl.signal }); if (!r.ok) throw new Error('OFF ' + r.status); return ((await r.json()).hits || []).map(offToFood).filter(Boolean); }
   finally { clearTimeout(t); }
 }
+const STORES = {
+  mercadona: { name: 'Mercadona', brands: ['hacendado', 'mercadona'], stores: ['mercadona'] },
+  carrefour: { name: 'Carrefour', brands: ['carrefour'], stores: ['carrefour'] },
+  lidl: { name: 'Lidl', brands: [], stores: ['lidl'] },
+  dia: { name: 'Dia', brands: ['dia'], stores: ['dia'] },
+  alcampo: { name: 'Alcampo', brands: ['auchan', 'alcampo'], stores: ['alcampo'] },
+  eroski: { name: 'Eroski', brands: ['eroski'], stores: ['eroski'] },
+  consum: { name: 'Consum', brands: ['consum'], stores: ['consum'] }
+};
 async function offSearch(q) {
   q = q.replace(/[:"()]/g, ' ').trim();
-  let list = await offQuery(`${q} countries:"en:spain"`);
-  if (list.length < 8) list = list.concat(await offQuery(q).catch(() => []));
-  const seen = new Set(); return list.filter(f => !seen.has(f.id) && seen.add(f.id));
+  const st = STORES[S.store]; let mine = [];
+  if (st) {
+    const words = new Set([...st.brands, ...st.stores]);
+    const q2 = q.split(/\s+/).filter(w => !words.has(norm(w))).join(' ') || q;
+    const filter = [...st.brands.map(b => `brands:"xx:${b}"`), ...st.stores.map(x => `stores:"${x}"`)].join(' OR ');
+    mine = (await offQuery(`${q2} (${filter})`).catch(() => [])).map(f => ({ ...f, store: st.name }));
+    // el buscador es tolerante (une palabras con O): quedarnos con los que contienen todas las palabras
+    const stem = w => w.replace(/(es|s)$/, ''), keys = norm(q2).split(/\s+/).filter(w => w.length > 2 && !['con', 'sin', 'del', 'los', 'las', 'para'].includes(w)).map(stem);
+    const full = mine.filter(f => { const h = norm(f.name + ' ' + f.brand); return keys.every(k => h.includes(k)); });
+    if (full.length >= 3) mine = full; else mine = [...full, ...mine.filter(f => !full.includes(f))];
+    q = q2;
+  }
+  let list = mine.length >= 20 ? [] : await offQuery(`${q} countries:"en:spain"`).catch(e => { if (!mine.length) throw e; return []; });
+  if (mine.length + list.length < 8) list = list.concat(await offQuery(q).catch(() => []));
+  const seen = new Set(); return [...mine, ...list].filter(f => !seen.has(f.id) && seen.add(f.id));
 }
 async function offBarcode(code) {
   const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=${OFF_FIELDS}`).then(x => x.json());
@@ -242,7 +263,7 @@ function searchLocal(q) {
   return [...out.values()].sort((a, b) => useScore(b.id) - useScore(a.id) || a.name.length - b.name.length).slice(0, 30);
 }
 const suggestFor = meal => Object.keys(S.usage).filter(id => S.foods[id] && S.foods[id].src !== 'hidden').sort((a, b) => useScore(b, meal) - useScore(a, meal)).slice(0, 15).map(id => S.foods[id]);
-const foodRow = (f, i, src, mine) => `<li><div class="t"><b>${esc(f.name)}</b><span>${mine && S.usage[f.id] ? `<span class="tag food">${S.usage[f.id].n}× · ${r0(S.usage[f.id].g)} g</span> ` : ''}${f.brand ? esc(f.brand) + ' · ' : ''}${r0(f.kcal)} kcal · P ${r0(f.p)} C ${r0(f.c)} G ${r0(f.f)} /100 g</span></div><button class="sm food" data-a="pickFood" data-src="${src}" data-i="${i}" aria-label="Elegir">+</button></li>`;
+const foodRow = (f, i, src, mine) => `<li><div class="t"><b>${esc(f.name)}</b><span>${mine && S.usage[f.id] ? `<span class="tag food">${S.usage[f.id].n}× · ${r0(S.usage[f.id].g)} g</span> ` : ''}${f.store ? `<span class="tag fire">${esc(f.store)}</span> ` : ''}${f.brand ? esc(f.brand) + ' · ' : ''}${r0(f.kcal)} kcal · P ${r0(f.p)} C ${r0(f.c)} G ${r0(f.f)} /100 g</span></div><button class="sm food" data-a="pickFood" data-src="${src}" data-i="${i}" aria-label="Elegir">+</button></li>`;
 function openFoodSearch(meal) {
   meal = meal || guessMeal();
   sheet('Añadir alimento', `
@@ -263,7 +284,7 @@ function fsTab(t) {
       $('#fsMsg').textContent = msg;
       $('#fsRes').innerHTML = (local.length ? `<li class="small mute" style="padding-bottom:2px">${$('#fsQ').value.trim() ? 'Tuyos y ya vistos' : 'Lo que sueles tomar en ' + MEALS.find(([m]) => m === $('#fsMeal').value)[1].toLowerCase()}</li>` : '')
         + local.map((f, i) => foodRow(f, i, 'search', true)).join('')
-        + (online.length ? '<li class="small mute" style="padding-bottom:2px">Open Food Facts</li>' : '')
+        + (online.length ? `<li class="small mute" style="padding-bottom:2px">Open Food Facts${STORES[S.store] ? ' · primero ' + STORES[S.store].name : ''}</li>` : '')
         + online.map((f, i) => foodRow(f, local.length + i, 'search')).join('');
     };
     const run = async (online) => {
@@ -721,13 +742,14 @@ VIEWS.ajustes = () => {
     <label class="f">Proteína (g)<input data-i="goal" data-k="p" type="number" inputmode="numeric" value="${esc(g.p)}"></label>
     <label class="f">Carbohidratos (g)<input data-i="goal" data-k="c" type="number" inputmode="numeric" value="${esc(g.c)}"></label>
     <label class="f">Grasa (g)<input data-i="goal" data-k="f" type="number" inputmode="numeric" value="${esc(g.f)}"></label>
-    <label class="f" style="grid-column:1/-1">Cuánto sumar de las calorías activas de Garmin<select data-i="goal" data-k="burnPct">${[100, 75, 50, 0].map(v => `<option value="${v}" ${num(g.burnPct) === v ? 'selected' : ''}>${v} %${v === 75 ? ' (prudente: los relojes suelen sobrestimar)' : v === 0 ? ' (no sumar)' : ''}</option>`).join('')}</select></label></div></section>
+    <label class="f" style="grid-column:1/-1">Cuánto sumar de las calorías activas de Garmin<select data-i="goal" data-k="burnPct">${[100, 75, 50, 0].map(v => `<option value="${v}" ${num(g.burnPct) === v ? 'selected' : ''}>${v} %${v === 75 ? ' (prudente: los relojes suelen sobrestimar)' : v === 0 ? ' (no sumar)' : ''}</option>`).join('')}</select></label>
+    <label class="f" style="grid-column:1/-1">Supermercado preferido (sus productos salen primero al buscar)<select data-i="store"><option value="">Ninguno</option>${Object.entries(STORES).map(([k, v]) => `<option value="${k}" ${S.store === k ? 'selected' : ''}>${v.name}</option>`).join('')}</select></label></div></section>
   <section class="card"><h3>Importar plan</h3><p class="small mute">Carga un archivo de plan de Forja (rutinas, dieta semanal, objetivos). Se <b>añade</b> a lo que tienes: no borra tu historial, tus entrenos de Hevy ni tus medidas.</p>
     <label class="btn" for="planF" style="width:100%;cursor:pointer">Importar archivo de plan</label><input id="planF" type="file" accept="application/json,.json" hidden><p class="small mute" id="planMsg"></p></section>
   <section class="card"><h3>Copia de seguridad</h3><p class="small mute">Tus datos se guardan solo en este móvil. Descarga una copia de vez en cuando.</p>
     <div class="grid2"><button data-a="export">Descargar copia</button><label class="btn" for="impF" style="cursor:pointer">Restaurar copia</label></div><input id="impF" type="file" accept="application/json,.json" hidden>
     <button class="ghost danger" style="width:100%;margin-top:10px" data-a="reset">Borrar todos los datos</button></section>
-  <p class="small mute" style="text-align:center">Forja <b>versión 9</b> · datos de alimentos de Open Food Facts (ODbL)</p>`;
+  <p class="small mute" style="text-align:center">Forja <b>versión 10</b> · datos de alimentos de Open Food Facts (ODbL)</p>`;
 };
 function suggest() {
   const p = S.profile, w = num(p.weight), bmr = 10 * w + 6.25 * num(p.height) - 5 * num(p.age) + (p.sex === 'h' ? 5 : -161);
@@ -853,6 +875,7 @@ document.addEventListener('change', e => {
   if (i === 'planWeek') { if (t.value) S.planWeek[t.dataset.d] = t.value; else delete S.planWeek[t.dataset.d]; }
   else if (i === 'rtWeek') { if (t.value) S.routineWeek[t.dataset.d] = t.value; else delete S.routineWeek[t.dataset.d]; }
   else if (i === 'prof') { S.profile[t.dataset.k] = t.type === 'number' ? num(t.value) : t.value; save(); return render(); }
+  else if (i === 'store') { S.store = t.value; }
   else if (i === 'goal') { S.goals[t.dataset.k] = num(t.value); }
   else if (i === 'rcg') { return drawRecipe(); }
   else if (i === 'gar') { const g = dayOf(cur, true).garmin; if (t.value === '') delete g[t.dataset.k]; else g[t.dataset.k] = num(t.value); save(); return render(); }
