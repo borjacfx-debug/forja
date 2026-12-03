@@ -199,14 +199,25 @@ function offToFood(p) {
   const n = p.nutriments || {};
   const kcal = n['energy-kcal_100g'] ?? (n['energy_100g'] ? n['energy_100g'] / 4.184 : null);
   if (kcal == null) return null;
-  return { id: 'off:' + p.code, code: p.code, src: 'off', name: (p.product_name_es || p.product_name || 'Sin nombre').trim(), brand: (p.brands || '').split(',')[0].trim(),
+  return { id: 'off:' + p.code, code: p.code, src: 'off', name: (p.product_name_es || p.product_name || 'Sin nombre').trim(), brand: brandOf(p.brands),
     kcal: r1(kcal), p: r1(n.proteins_100g), c: r1(n.carbohydrates_100g), f: r1(n.fat_100g), serving: num(p.serving_quantity) || 0 };
 }
+function brandOf(b) {
+  let t = (Array.isArray(b) ? b[0] : String(b || '').split(',')[0]) || '';
+  t = t.replace(/^[a-z]{2}:/, '').replace(/-/g, ' ').trim();
+  return t && t === t.toLowerCase() ? t.replace(/(^|\s)\S/g, c => c.toUpperCase()) : t;
+}
+// Buscador nuevo de Open Food Facts (search-a-licious). El antiguo (cgi/search.pl) ya no responde.
+async function offQuery(q) {
+  const url = `https://search.openfoodfacts.org/search?q=${encodeURIComponent(q)}&page_size=30&langs=es&fields=${OFF_FIELDS}`;
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 15000);
+  try { const r = await fetch(url, { signal: ctl.signal }); if (!r.ok) throw new Error('OFF ' + r.status); return ((await r.json()).hits || []).map(offToFood).filter(Boolean); }
+  finally { clearTimeout(t); }
+}
 async function offSearch(q) {
-  const base = h => `https://${h}.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&page_size=30&fields=${OFF_FIELDS}`;
-  let r = await fetch(base('es')).then(x => x.json());
-  let list = (r.products || []).map(offToFood).filter(Boolean);
-  if (list.length < 5) { r = await fetch(base('world')).then(x => x.json()); list = list.concat((r.products || []).map(offToFood).filter(Boolean)); }
+  q = q.replace(/[:"()]/g, ' ').trim();
+  let list = await offQuery(`${q} countries:"en:spain"`);
+  if (list.length < 8) list = list.concat(await offQuery(q).catch(() => []));
   const seen = new Set(); return list.filter(f => !seen.has(f.id) && seen.add(f.id));
 }
 async function offBarcode(code) {
@@ -263,7 +274,7 @@ function fsTab(t) {
       show(local, [], 'Buscando en Open Food Facts…');
       try { const ids = new Set(local.map(f => f.id)); const res = (await offSearch(q)).filter(f => !ids.has(f.id)); if (my !== seq) return; remember(res);
         show(local, res, local.length + res.length ? `${local.length + res.length} resultados · valores por 100 g` : 'Sin resultados. Prueba otra palabra o crea el alimento.'); }
-      catch (err) { if (my === seq) show(local, [], 'Sin conexión con Open Food Facts: te enseño solo lo que Forja ya conoce.'); }
+      catch (err) { if (my === seq) show(local, [], navigator.onLine === false ? 'Sin conexión a internet: te enseño solo lo que Forja ya conoce.' : 'Open Food Facts no responde ahora mismo: te enseño lo que Forja ya conoce. Prueba en un rato.'); }
     };
     $('#fsQ').addEventListener('input', () => { const q = $('#fsQ').value.trim(); $('#fsNew').textContent = q ? `+ Crear «${q}»` : '¿No lo encuentras? Créalo'; $('#fsNew').dataset.name = q; clearTimeout(deb); run(false); deb = setTimeout(() => run(true), 700); });
     $('#fsForm').addEventListener('submit', e => { e.preventDefault(); clearTimeout(deb); run(true); });
@@ -716,7 +727,7 @@ VIEWS.ajustes = () => {
   <section class="card"><h3>Copia de seguridad</h3><p class="small mute">Tus datos se guardan solo en este móvil. Descarga una copia de vez en cuando.</p>
     <div class="grid2"><button data-a="export">Descargar copia</button><label class="btn" for="impF" style="cursor:pointer">Restaurar copia</label></div><input id="impF" type="file" accept="application/json,.json" hidden>
     <button class="ghost danger" style="width:100%;margin-top:10px" data-a="reset">Borrar todos los datos</button></section>
-  <p class="small mute" style="text-align:center">Forja <b>versión 8</b> · datos de alimentos de Open Food Facts (ODbL)</p>`;
+  <p class="small mute" style="text-align:center">Forja <b>versión 9</b> · datos de alimentos de Open Food Facts (ODbL)</p>`;
 };
 function suggest() {
   const p = S.profile, w = num(p.weight), bmr = 10 * w + 6.25 * num(p.height) - 5 * num(p.age) + (p.sex === 'h' ? 5 : -161);
