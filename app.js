@@ -442,6 +442,17 @@ VIEWS.entreno = () => {
 /* Series de aproximación (calentamiento): no cuentan para volumen, récords ni "Anterior" */
 const WU_PCT = { 1: [.6], 2: [.5, .75], 3: [.4, .6, .8] }, WU_REPS = { 1: [8], 2: [10, 5], 3: [10, 6, 3] };
 const r25 = v => Math.round(v / 2.5) * 2.5;
+// Pone (o ajusta) las series de aproximación en el entreno en curso si aún no se han hecho
+function syncWarmups(force) {
+  const A = S.active; if (!A) return;
+  A.items.forEach(it => {
+    if (it.wuOk && !force) return; it.wuOk = true;
+    const wu = it.sets.filter(x => x.wu); if (wu.some(x => x.done) || (!wu.length && it.sets.some(x => x.done))) return;
+    if (!force && wu.length) return;
+    it.sets = [...wuSets(it.exId, A.routineId), ...it.sets.filter(x => !x.wu)];
+  });
+  save();
+}
 function wuSets(exId, rid) {
   const ex = exOf(exId), n = num(S.warmups);
   if (!n || ['p-estabilidad', 'p-movilidad', 'p-bici'].includes(rid) || ['Cardio', 'Movilidad', 'Core'].includes(ex.muscle) || ex.equip === 'Peso corporal') return [];
@@ -806,7 +817,7 @@ VIEWS.ajustes = () => {
   <section class="card"><h3>Copia de seguridad</h3><p class="small mute">Tus datos se guardan solo en este móvil. Descarga una copia de vez en cuando.</p>
     <div class="grid2"><button data-a="export">Descargar copia</button><label class="btn" for="impF" style="cursor:pointer">Restaurar copia</label></div><input id="impF" type="file" accept="application/json,.json" hidden>
     <button class="ghost danger" style="width:100%;margin-top:10px" data-a="reset">Borrar todos los datos</button></section>
-  <p class="small mute" style="text-align:center">Forja <b>versión 14</b> · datos de alimentos de Open Food Facts (ODbL)</p>`;
+  <p class="small mute" style="text-align:center">Forja <b>versión 15</b> · datos de alimentos de Open Food Facts (ODbL)</p>`;
 };
 function suggest() {
   const p = S.profile, w = num(p.weight), bmr = 10 * w + 6.25 * num(p.height) - 5 * num(p.age) + (p.sex === 'h' ? 5 : -161);
@@ -936,7 +947,7 @@ document.addEventListener('change', e => {
   else if (i === 'rtWeek') { if (t.value) S.routineWeek[t.dataset.d] = t.value; else delete S.routineWeek[t.dataset.d]; }
   else if (i === 'prof') { S.profile[t.dataset.k] = t.type === 'number' ? num(t.value) : t.value; save(); return render(); }
   else if (i === 'store') { S.store = t.value; }
-  else if (i === 'warmups') { S.warmups = num(t.value); }
+  else if (i === 'warmups') { S.warmups = num(t.value); syncWarmups(true); }
   else if (i === 'showProg') { S.showProg = t.value === '1'; }
   else if (i === 'goal') { S.goals[t.dataset.k] = num(t.value); }
   else if (i === 'rcg') { return drawRecipe(); }
@@ -954,5 +965,5 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet()
 /* Arranque */
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 document.addEventListener('visibilitychange', () => { if (!document.hidden && cur !== todayKey() && viewName() === 'hoy') { cur = todayKey(); render(); } });
-render();
+syncWarmups(); render();
 }
