@@ -4,6 +4,7 @@ Web app instalable (PWA) que junta:
 
 - **Entreno estilo Hevy**: rutinas, plan semanal, registro de series (kg × reps) con lo que hiciste la última vez, temporizador de descanso, historial y récords (1RM estimado).
 - **Dieta estilo FatSecret**: buscador de alimentos de Open Food Facts (por nombre o código de barras), alimentos propios, macros, y **planes de dieta** asignados a días de la semana que se marcan como comidos con un toque.
+- **Aprende de ti**: recuerda cada alimento que usas, cuántos gramos sueles tomar y en qué comida. Al abrir el buscador te sugiere tus habituales de esa comida, los resultados tuyos salen primero mientras escribes, y lo que ya viste en Open Food Facts se puede buscar también sin conexión. Si una comida está vacía, un botón la copia igual que ayer.
 - **Garmin Forerunner**: apuntas a mano las calorías activas, las de reposo, los pasos y las actividades. Las calorías activas se suman a tu objetivo del día, y puedes configurar qué porcentaje se suma.
 - **Progreso**: comido vs. objetivo, balance real con Garmin, peso y récords.
 

@@ -12,7 +12,7 @@ const fresh = () => ({
   v: 1,
   profile: { sex: 'h', age: 30, height: 175, weight: 75, goal: 'perder' },
   goals: { kcal: 2000, p: 150, c: 200, f: 65, burnPct: 100 },
-  foods: {}, recent: [], days: {},
+  foods: {}, recent: [], usage: {}, days: {},
   plans: [], planWeek: {},
   exercises: SEED.exercises, routines: SEED.routines,
   routineWeek: { 1: 'r-torso', 3: 'r-pierna', 5: 'r-torso' },
@@ -159,7 +159,7 @@ VIEWS.dieta = () => {
   const meals = MEALS.map(([m, n]) => {
     const items = d.meals[m] || [], s = sumM(items);
     const ghosts = plan ? (plan.meals[m] || []).map((it, i) => ({ it, i })).filter(({ i }) => !items.some(x => x.plan === `${plan.id}:${m}:${i}`)) : [];
-    return `<section class="card"><div class="mealhead"><h3>${n}</h3><span class="num mute">${r0(s.kcal)} kcal</span>${ghosts.length > 1 ? `<button class="sm" data-a="eatAll" data-m="${m}">✓ Todo el plan</button>` : ''}<button class="sm food" data-a="addFood" data-m="${m}">+</button></div>
+    return `<section class="card"><div class="mealhead"><h3>${n}</h3><span class="num mute">${r0(s.kcal)} kcal</span>${ghosts.length > 1 ? `<button class="sm" data-a="eatAll" data-m="${m}">✓ Todo el plan</button>` : ''}${!items.length && !ghosts.length && (dayOf(addDays(cur, -1)).meals[m] || []).length ? `<button class="sm" data-a="copyYday" data-m="${m}">↺ Como ayer</button>` : ''}<button class="sm food" data-a="addFood" data-m="${m}">+</button></div>
       <ul class="list">${items.map((it, i) => itemRow(it, m, i)).join('')}
       ${ghosts.map(({ it, i }) => { const f = foodOf(it.fid), mm = itemMacros(it); return `<li class="plan"><div class="t"><b>${esc(f.name)}</b><span>${r0(it.g)} g · ${r0(mm.kcal)} kcal</span></div><button class="sm" data-a="eatPlan" data-m="${m}" data-i="${i}" aria-label="Marcar como comido">✓ Comido</button></li>`; }).join('')}
       ${!items.length && !ghosts.length ? '<li class="empty">Nada todavía.</li>' : ''}</ul></section>`;
@@ -214,7 +214,23 @@ async function offBarcode(code) {
 }
 
 let searchCache = [];
-const foodRow = (f, i, src) => `<li><div class="t"><b>${esc(f.name)}</b><span>${f.brand ? esc(f.brand) + ' · ' : ''}${r0(f.kcal)} kcal · P ${r0(f.p)} C ${r0(f.c)} G ${r0(f.f)} /100 g</span></div><button class="sm food" data-a="pickFood" data-src="${src}" data-i="${i}" aria-label="Elegir">+</button></li>`;
+/* Memoria: alimentos vistos en Open Food Facts (para buscar sin conexión) y hábitos de uso */
+const CKEY = 'forja.cache.v1';
+let seen = {}; try { seen = JSON.parse(localStorage.getItem(CKEY) || '{}'); } catch (e) {}
+function remember(list) {
+  list.forEach(f => { seen[f.id] = { ...f, t: Date.now() }; });
+  const ids = Object.keys(seen); if (ids.length > 800) ids.sort((a, b) => seen[a].t - seen[b].t).slice(0, ids.length - 800).forEach(id => delete seen[id]);
+  try { localStorage.setItem(CKEY, JSON.stringify(seen)); } catch (e) {}
+}
+const norm = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const useScore = (id, meal) => { const u = S.usage[id]; if (!u) return 0; const days = (Date.now() - (u.t || 0)) / 864e5; return u.n + (meal ? (u.meals?.[meal] || 0) * 3 : 0) + Math.max(0, 10 - days); };
+function searchLocal(q) {
+  const words = norm(q).split(/\s+/).filter(Boolean), out = new Map();
+  [...Object.values(S.foods), ...Object.values(seen)].forEach(f => { if (out.has(f.id)) return; const h = norm(f.name + ' ' + (f.brand || '')); if (words.every(w => h.includes(w))) out.set(f.id, S.foods[f.id] || f); });
+  return [...out.values()].sort((a, b) => useScore(b.id) - useScore(a.id) || a.name.length - b.name.length).slice(0, 30);
+}
+const suggestFor = meal => Object.keys(S.usage).filter(id => S.foods[id]).sort((a, b) => useScore(b, meal) - useScore(a, meal)).slice(0, 15).map(id => S.foods[id]);
+const foodRow = (f, i, src, mine) => `<li><div class="t"><b>${esc(f.name)}</b><span>${mine && S.usage[f.id] ? `<span class="tag food">${S.usage[f.id].n}× · ${r0(S.usage[f.id].g)} g</span> ` : ''}${f.brand ? esc(f.brand) + ' · ' : ''}${r0(f.kcal)} kcal · P ${r0(f.p)} C ${r0(f.c)} G ${r0(f.f)} /100 g</span></div><button class="sm food" data-a="pickFood" data-src="${src}" data-i="${i}" aria-label="Elegir">+</button></li>`;
 function openFoodSearch(meal) {
   meal = meal || guessMeal();
   sheet('Añadir alimento', `
@@ -228,13 +244,30 @@ function fsTab(t) {
   document.querySelectorAll('#fsTabs button').forEach((b, i) => b.classList.toggle('on', i === t));
   const body = $('#fsBody');
   if (t === 0) {
-    body.innerHTML = `<form id="fsForm" class="row"><input id="fsQ" type="search" placeholder="Ej. yogur griego, avena, Hacendado…" autocomplete="off" enterkeyhint="search"><button class="food">Buscar</button></form><p class="small mute" id="fsMsg">Datos de Open Food Facts (base de datos abierta). Valores por 100 g.</p><ul class="list" id="fsRes"></ul>`;
-    $('#fsForm').addEventListener('submit', async e => {
-      e.preventDefault(); const q = $('#fsQ').value.trim(); if (!q) return;
-      $('#fsMsg').textContent = 'Buscando…'; $('#fsRes').innerHTML = '';
-      try { searchCache = await offSearch(q); $('#fsMsg').textContent = searchCache.length ? `${searchCache.length} resultados` : 'Sin resultados. Prueba otra palabra o crea el alimento.'; $('#fsRes').innerHTML = searchCache.map((f, i) => foodRow(f, i, 'search')).join(''); }
-      catch (err) { $('#fsMsg').textContent = 'No hay conexión con Open Food Facts. Usa “Mis alimentos” o inténtalo luego.'; }
-    });
+    body.innerHTML = `<form id="fsForm" class="row"><input id="fsQ" type="search" placeholder="Ej. yogur griego, avena, Hacendado…" autocomplete="off" enterkeyhint="search"><button class="food">Buscar</button></form><p class="small mute" id="fsMsg"></p><ul class="list" id="fsRes"></ul>`;
+    let deb = null, seq = 0;
+    const show = (local, online, msg) => {
+      searchCache = [...local, ...online];
+      $('#fsMsg').textContent = msg;
+      $('#fsRes').innerHTML = (local.length ? `<li class="small mute" style="padding-bottom:2px">${$('#fsQ').value.trim() ? 'Tuyos y ya vistos' : 'Lo que sueles tomar en ' + MEALS.find(([m]) => m === $('#fsMeal').value)[1].toLowerCase()}</li>` : '')
+        + local.map((f, i) => foodRow(f, i, 'search', true)).join('')
+        + (online.length ? '<li class="small mute" style="padding-bottom:2px">Open Food Facts</li>' : '')
+        + online.map((f, i) => foodRow(f, local.length + i, 'search')).join('');
+    };
+    const run = async (online) => {
+      const q = $('#fsQ').value.trim(), my = ++seq;
+      if (!q) return show(suggestFor($('#fsMeal').value), [], S.recent.length ? 'Forja aprende de lo que apuntas: aquí salen tus habituales.' : 'Escribe para buscar en Open Food Facts. Lo que uses se queda guardado y saldrá primero.');
+      const local = searchLocal(q);
+      if (!online || q.length < 3) return show(local, [], local.length ? 'Pulsa Buscar para ver más en Open Food Facts.' : 'Sigue escribiendo…');
+      show(local, [], 'Buscando en Open Food Facts…');
+      try { const ids = new Set(local.map(f => f.id)); const res = (await offSearch(q)).filter(f => !ids.has(f.id)); if (my !== seq) return; remember(res);
+        show(local, res, local.length + res.length ? `${local.length + res.length} resultados · valores por 100 g` : 'Sin resultados. Prueba otra palabra o crea el alimento.'); }
+      catch (err) { if (my === seq) show(local, [], 'Sin conexión con Open Food Facts: te enseño solo lo que Forja ya conoce.'); }
+    };
+    $('#fsQ').addEventListener('input', () => { clearTimeout(deb); run(false); deb = setTimeout(() => run(true), 700); });
+    $('#fsForm').addEventListener('submit', e => { e.preventDefault(); clearTimeout(deb); run(true); });
+    $('#fsMeal').onchange = () => run(false);
+    run(false);
     setTimeout(() => $('#fsQ')?.focus(), 50);
   } else if (t === 1) {
     const list = S.recent.map(id => S.foods[id]).filter(Boolean);
@@ -251,10 +284,10 @@ function fsTab(t) {
 const fsList = src => src === 'search' ? searchCache : src === 'recent' ? S.recent.map(id => S.foods[id]).filter(Boolean) : Object.values(S.foods).filter(f => f.src === 'mine').sort((a, b) => a.name.localeCompare(b.name));
 async function lookupCode(code) {
   if (!/^\d{6,14}$/.test(code)) { $('#bcMsg').textContent = 'Escribe un código numérico válido.'; return; }
-  const known = Object.values(S.foods).find(f => f.code === code);
+  const known = Object.values(S.foods).find(f => f.code === code) || Object.values(seen).find(f => f.code === code);
   if (known) return qtySheet(known, $('#fsMeal')?.value);
   $('#bcMsg').textContent = 'Buscando ' + code + '…';
-  try { const f = await offBarcode(code); if (f) qtySheet(f, $('#fsMeal')?.value); else $('#bcMsg').textContent = 'Producto no encontrado o sin datos de calorías. Puedes crearlo en “Mis alimentos”.'; }
+  try { const f = await offBarcode(code); if (f) remember([f]); if (f) qtySheet(f, $('#fsMeal')?.value); else $('#bcMsg').textContent = 'Producto no encontrado o sin datos de calorías. Puedes crearlo en “Mis alimentos”.'; }
   catch (e) { $('#bcMsg').textContent = 'Sin conexión con Open Food Facts.'; }
 }
 let scan = null;
@@ -275,7 +308,7 @@ function stopScan() { if (scan) { scan.on = false; scan.stream.getTracks().forEa
 
 /* Cantidad y edición */
 function qtySheet(food, meal, edit) {
-  const g0 = edit ? edit.g : (food.serving || 100);
+  const g0 = edit ? edit.g : (S.usage[food.id]?.g || food.serving || 100);
   sheet(edit ? 'Editar cantidad' : 'Cantidad', `
     <h3>${esc(food.name)}</h3><p class="small mute" style="margin:2px 0 10px">${food.brand ? esc(food.brand) + ' · ' : ''}${r0(food.kcal)} kcal / 100 g</p>
     <label class="f" for="qG">Gramos</label><input id="qG" type="number" inputmode="decimal" min="0" step="1" value="${g0}">
@@ -293,6 +326,7 @@ let qCtx = null;
 function addItem(food, meal, g, plan) {
   S.foods[food.id] = food;
   S.recent = [food.id, ...S.recent.filter(x => x !== food.id)].slice(0, 40);
+  const u = S.usage[food.id] ||= { n: 0, g: g, meals: {} }; u.n++; u.g = g; u.t = Date.now(); u.meals[meal] = (u.meals[meal] || 0) + 1;
   const d = dayOf(cur, true); (d.meals[meal] ||= []).push(plan ? { fid: food.id, g, plan } : { fid: food.id, g });
   save();
 }
@@ -544,6 +578,7 @@ const ACT = {
   editItem: b => { const it = dayOf(cur).meals[b.dataset.m][+b.dataset.i]; qtySheet(foodOf(it.fid), b.dataset.m, { meal: b.dataset.m, i: +b.dataset.i, g: it.g }); },
   newFood: () => newFoodSheet(),
   eatPlan: b => { const p = planFor(cur), m = b.dataset.m, i = +b.dataset.i, it = p.meals[m][i]; addItem(foodOf(it.fid), m, it.g, `${p.id}:${m}:${i}`); render(); },
+  copyYday: b => { const m = b.dataset.m; (dayOf(addDays(cur, -1)).meals[m] || []).forEach(it => addItem(foodOf(it.fid), m, it.g)); toast('Copiado de ayer'); render(); },
   eatAll: b => { const p = planFor(cur), m = b.dataset.m, items = dayOf(cur).meals[m] || [];
     (p.meals[m] || []).forEach((it, i) => { const tag = `${p.id}:${m}:${i}`; if (!items.some(x => x.plan === tag)) addItem(foodOf(it.fid), m, it.g, tag); }); render(); },
   savePlan: () => { const d = dayOf(cur); if (!dayItems(cur).length) return toast('Primero apunta lo que comes ese día');
