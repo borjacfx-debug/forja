@@ -531,7 +531,7 @@ function startWorkout(rid) {
   if (S.active) { location.hash = 'entreno'; return toast('Ya tienes un entreno en marcha'); }
   const r = S.routines.find(x => x.id === rid);
   S.active = { id: uid(), routineId: rid || null, name: r ? r.name : 'Entreno libre', start: Date.now(), date: todayKey(),
-    note: r?.note || '', items: r ? r.items.map(i => ({ exId: i.exId, reps: i.reps, rir: i.rir || '', tech: i.tech || '', rest: num(i.rest) || 90, ...(i.wu ? { wu: i.wu } : {}), sets: [...wuSets(i.exId, rid, i.wu), ...[...Array(Math.max(1, num(i.sets)))].map(() => ({ w: '', r: '', done: false }))] })) : [] };
+    note: r?.note || '', items: r ? r.items.map(i => ({ exId: i.exId, reps: i.reps, rir: i.rir || '', tech: i.tech || exOf(i.exId).tech || '', rest: num(i.rest) || 90, ...(i.wu ? { wu: i.wu } : {}), sets: [...wuSets(i.exId, rid, i.wu), ...[...Array(Math.max(1, num(i.sets)))].map(() => ({ w: '', r: '', done: false }))] })) : [] };
   save(); location.hash = 'entreno'; render();
 }
 
@@ -821,7 +821,7 @@ VIEWS.ajustes = () => {
   <section class="card"><h3>Copia de seguridad</h3><p class="small mute">Tus datos se guardan solo en este móvil. Descarga una copia de vez en cuando.</p>
     <div class="grid2"><button data-a="export">Descargar copia</button><label class="btn" for="impF" style="cursor:pointer">Restaurar copia</label></div><input id="impF" type="file" accept="application/json,.json" hidden>
     <button class="ghost danger" style="width:100%;margin-top:10px" data-a="reset">Borrar todos los datos</button></section>
-  <p class="small mute" style="text-align:center">Forja <b>versión 16</b> · datos de alimentos de Open Food Facts (ODbL)</p>`;
+  <p class="small mute" style="text-align:center">Forja <b>versión 17</b> · datos de alimentos de Open Food Facts (ODbL)</p>`;
 };
 function suggest() {
   const p = S.profile, w = num(p.weight), bmr = 10 * w + 6.25 * num(p.height) - 5 * num(p.age) + (p.sex === 'h' ? 5 : -161);
@@ -833,9 +833,9 @@ function importPlan(d) {
   if (!d || d.forja !== 'plan') throw new Error('Ese archivo no es un plan de Forja.');
   const map = {};
   (d.exercises || []).forEach(x => {
-    if (S.exercises.some(e => e.id === x.id)) return map[x.id] = x.id;
-    const names = [x.name, ...(x.alias || [])].map(normEx), ex = S.exercises.find(e => names.includes(normEx(e.name)));
-    if (ex) map[x.id] = ex.id; else { S.exercises.push({ id: x.id, name: x.name, muscle: x.muscle || muscleGuess(x.name), equip: x.equip || '' }); map[x.id] = x.id; }
+    const names = [x.name, ...(x.alias || [])].map(normEx), ex = S.exercises.find(e => e.id === x.id) || S.exercises.find(e => names.includes(normEx(e.name)));
+    if (ex) { map[x.id] = ex.id; if (x.tech) ex.tech = x.tech; }
+    else { S.exercises.push({ id: x.id, name: x.name, muscle: x.muscle || muscleGuess(x.name), equip: x.equip || '', ...(x.tech ? { tech: x.tech } : {}) }); map[x.id] = x.id; }
   });
   if ((d.routines || []).length) S.routines = S.routines.filter(r => !['r-torso', 'r-pierna'].includes(r.id)); // fuera las de ejemplo
   (d.routines || []).forEach(r => { r = { ...r, items: r.items.map(i => ({ ...i, exId: map[i.exId] || i.exId })) };
@@ -847,8 +847,8 @@ function importPlan(d) {
   if (d.goals) Object.assign(S.goals, d.goals);
   if (d.profile) Object.assign(S.profile, d.profile);
   save();
-  const nr = (d.routines || []).length, np = (d.plans || []).length;
-  return 'Cargado: ' + [nr && `${nr} ${nr === 1 ? 'rutina' : 'rutinas'}`, np && `${np} ${np === 1 ? 'día' : 'días'} de dieta`].filter(Boolean).join(' y ');
+  const nr = (d.routines || []).length, np = (d.plans || []).length, nt = (d.exercises || []).filter(x => x.tech).length;
+  return 'Cargado: ' + [nt && !nr && `técnica de ${nt} ${nt === 1 ? 'ejercicio' : 'ejercicios'}`, nr && `${nr} ${nr === 1 ? 'rutina' : 'rutinas'}`, np && `${np} ${np === 1 ? 'día' : 'días'} de dieta`].filter(Boolean).join(' y ');
 }
 afterRenderHook('ajustes', () => {
   $('#planF')?.addEventListener('change', async e => { const file = e.target.files[0]; if (!file) return;
@@ -907,7 +907,7 @@ const ACT = {
   exMenu: b => { const e = +b.dataset.e; sheet(exOf(S.active.items[e].exId).name, `<div class="grid2"><button data-a="exMv" data-e="${e}" data-d="-1">↑ Subir</button><button data-a="exMv" data-e="${e}" data-d="1">↓ Bajar</button></div><button class="danger" style="width:100%;margin-top:10px" data-a="exDel" data-e="${e}">Quitar ejercicio</button>`); },
   exMv: b => { const a = S.active.items, e = +b.dataset.e, t = e + +b.dataset.d; if (t >= 0 && t < a.length) [a[e], a[t]] = [a[t], a[e]]; save(); closeSheet(); render(); },
   exDel: b => { S.active.items.splice(+b.dataset.e, 1); save(); closeSheet(); render(); },
-  pickEx: b => exPicker(id => { if (b.dataset.for === 'rt') { rtDraft.items.push({ exId: id, sets: 3, reps: '8-12', rest: 90 }); drawRt(); } else { S.active.items.push({ exId: id, reps: '', rest: 90, sets: [...wuSets(id, S.active.routineId), { w: '', r: '', done: false }] }); save(); render(); } }),
+  pickEx: b => exPicker(id => { if (b.dataset.for === 'rt') { rtDraft.items.push({ exId: id, sets: 3, reps: '8-12', rest: 90, ...(exOf(id).tech ? { tech: exOf(id).tech } : {}) }); drawRt(); } else { S.active.items.push({ exId: id, reps: '', rest: 90, tech: exOf(id).tech || '', sets: [...wuSets(id, S.active.routineId), { w: '', r: '', done: false }] }); save(); render(); } }),
   exPick: b => exPickCb && exPickCb(b.dataset.id),
   finishWk: () => { const A = S.active; A.items.forEach(i => i.sets = i.sets.filter(s => s.done)); A.items = A.items.filter(i => i.sets.length);
     if (!A.items.length) return toast('Marca al menos una serie con ✓');
