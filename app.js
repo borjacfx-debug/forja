@@ -957,7 +957,7 @@ VIEWS.ajustes = () => {
   <section class="card"><h3>Copia de seguridad</h3><p class="small mute">Tus datos se guardan solo en este móvil. Descarga una copia de vez en cuando.</p>
     <div class="grid2"><button data-a="export">Descargar copia</button><label class="btn" for="impF" style="cursor:pointer">Restaurar copia</label></div><input id="impF" type="file" accept="application/json,.json" hidden>
     <button class="ghost danger" style="width:100%;margin-top:10px" data-a="reset">Borrar todos los datos</button></section>
-  <p class="small mute" style="text-align:center">Forja <b>versión 22</b> · datos de alimentos de Open Food Facts (ODbL)</p>`;
+  <p class="small mute" style="text-align:center">Forja <b>versión 23</b> · datos de alimentos de Open Food Facts (ODbL)</p>`;
 };
 function suggest() {
   const p = S.profile, w = num(p.weight), bmr = 10 * w + 6.25 * num(p.height) - 5 * num(p.age) + (p.sex === 'h' ? 5 : -161);
@@ -987,10 +987,16 @@ function importPlan(d) {
   return 'Cargado: ' + [nt && !nr && `técnica de ${nt} ${nt === 1 ? 'ejercicio' : 'ejercicios'}`, nr && `${nr} ${nr === 1 ? 'rutina' : 'rutinas'}`, np && `${np} ${np === 1 ? 'día' : 'días'} de dieta`].filter(Boolean).join(' y ');
 }
 afterRenderHook('ajustes', () => {
-  $('#planF')?.addEventListener('change', async e => { const file = e.target.files[0]; if (!file) return;
-    try { const msg = importPlan(JSON.parse(await file.text())); toast(msg); location.hash = 'hoy'; } catch (err) { $('#planMsg').textContent = err.message || 'No se pudo leer el archivo.'; } });
-  $('#impF')?.addEventListener('change', async e => { const file = e.target.files[0]; if (!file) return;
-    try { const d = JSON.parse(await file.text()); if (!d || !d.days) throw 0; S = Object.assign(fresh(), d); save(); toast('Copia restaurada'); render(); } catch (err) { toast('Ese archivo no es una copia válida de Forja'); } });
+  // Los dos botones aceptan los dos tipos de archivo: plan (se añade) o copia de seguridad (se restaura)
+  const loadFile = async e => { const file = e.target.files[0]; e.target.value = ''; if (!file) return;
+    let d; try { d = JSON.parse(await file.text()); } catch (err) { return toast('No se pudo leer el archivo'); }
+    try {
+      if (d && d.forja === 'plan') { toast(importPlan(d)); location.hash = 'hoy'; return; }
+      if (d && d.days && d.workouts) { const push = S.push; S = Object.assign(fresh(), d); if (push && !S.push) S.push = push; save(); { const nw = S.workouts.length, nd = Object.keys(S.days).length; toast(`Copia restaurada: ${nw} ${nw === 1 ? 'entreno' : 'entrenos'} y ${nd} ${nd === 1 ? 'día' : 'días'}`); } location.hash = 'hoy'; render(); return; }
+      toast('Ese archivo no es de Forja');
+    } catch (err) { toast(err.message || 'No se pudo cargar el archivo'); } };
+  $('#planF')?.addEventListener('change', loadFile);
+  $('#impF')?.addEventListener('change', loadFile);
 });
 
 /* ===================== Acciones ===================== */
