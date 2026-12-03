@@ -1,0 +1,16 @@
+name = "forja-push"
+main = "worker.js"
+compatibility_date = "2025-06-01"
+workers_dev = true
+
+[vars]
+VAPID_SUBJECT = "https://borjacfx-debug.github.io/forja/"
+VAPID_PUBLIC = "BH513xFHKBjvSK3x3FBt-NyAixh1sV5RL_92_WtYWBknJBDfZCbGxtzRhyOQCZK6eaXVnSqyrDpCxbrFzgbSCo0"
+
+[[durable_objects.bindings]]
+name = "TIMER"
+class_name = "RestTimer"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RestTimer"]

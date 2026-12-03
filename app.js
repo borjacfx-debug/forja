@@ -537,6 +537,32 @@ function startWorkout(rid) {
 
 /* Temporizador de descanso */
 let rest = null, actx = null, wake = null;
+/* Avisos con la app cerrada: el servidor (carpeta push/, en Cloudflare) manda la notificación al acabar el descanso */
+const PUSH_URL = 'https://forja-push.forja-avisos.workers.dev', PUSH_KEY = 'BH513xFHKBjvSK3x3FBt-NyAixh1sV5RL_92_WtYWBknJBDfZCbGxtzRhyOQCZK6eaXVnSqyrDpCxbrFzgbSCo0';
+const pushOk = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+function pushCall(path, extra) { if (!S.push) return Promise.resolve(false);
+  return fetch(PUSH_URL + path, { method: 'POST', keepalive: true, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sub: S.push, ...extra }) }).then(r => r.ok).catch(() => false); }
+let pushDeb = null;
+const pushSchedule = () => { clearTimeout(pushDeb); pushDeb = setTimeout(() => rest && pushCall('/schedule', { at: rest.end, body: rest.next || '¡A por la siguiente serie!' }), 400); };
+const pushCancel = () => { clearTimeout(pushDeb); pushCall('/cancel'); };
+async function pushEnable() {
+  if (!pushOk()) return toast(standalone() ? 'Tu móvil no admite avisos (hace falta iOS 16.4 o más)' : 'Abre Forja desde el icono de la pantalla de inicio');
+  try {
+    if (await Notification.requestPermission() !== 'granted') return toast('Sin permiso: actívalo en Ajustes del iPhone → Notificaciones → Forja');
+    const reg = await navigator.serviceWorker.ready, key = Uint8Array.from(atob(PUSH_KEY.replace(/-/g, '+').replace(/_/g, '/') + '='), c => c.charCodeAt(0));
+    const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+    S.push = sub.toJSON(); save(); render(); toast('Avisos activados');
+  } catch (e) { toast('No se pudieron activar los avisos'); }
+}
+async function pushDisable() { pushCancel(); try { const reg = await navigator.serviceWorker.ready; (await reg.pushManager.getSubscription())?.unsubscribe(); } catch (e) {} S.push = null; save(); render(); }
+function pushCard() {
+  const on = !!S.push;
+  return `<section class="card"><h3>Aviso al acabar el descanso</h3>
+    <p class="small mute">Te llega una notificación (suena y vibra como cualquier otra) aunque tengas la app cerrada o el móvil bloqueado.${!on && !standalone() ? ' <b>Abre Forja desde el icono de la pantalla de inicio para activarlo.</b>' : ''}</p>
+    ${on ? `<p class="small" style="color:var(--ok);font-weight:600">✓ Activados en este móvil</p><div class="grid2"><button data-a="pushTest">Probar (10 s)</button><button data-a="pushOff">Desactivar</button></div><p class="small mute" id="pushMsg"></p>`
+      : `<button class="pri" style="width:100%" data-a="pushOn">Activar avisos</button>`}</section>`;
+}
 // iPhone solo deja sonar si el audio se "desbloquea" con un toque: lo hacemos al marcar la serie
 function audioUnlock() {
   try { if (navigator.audioSession) navigator.audioSession.type = 'transient';
@@ -557,8 +583,13 @@ function haptic() {
     [0, 180, 360, 540, 720].forEach(t => setTimeout(() => hapEl.click(), t)); } catch (e) {}
 }
 async function keepAwake(on) { try { if (on && !wake && navigator.wakeLock) { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => wake = null); } else if (!on && wake) { await wake.release(); wake = null; } } catch (e) {} }
+let nextTxt = '';
+function nextUp(e) { const A = S.active, it = A.items[e], k = it.sets.findIndex(x => !x.done);
+  if (k >= 0) { const I = setInfo(it, k, lastSetsOf(it.exId, A.id)); return `Siguiente: ${exOf(it.exId).name} · ${I.wu ? 'aproximación ' + I.label : 'serie ' + I.label}`; }
+  const n = A.items.find((x, j) => j > e && x.sets.some(y => !y.done)); return n ? `Siguiente: ${exOf(n.exId).name}` : '¡Último descanso!'; }
 function startRest(sec, keepEnd) {
-  stopRest(true); rest = { end: keepEnd || Date.now() + sec * 1000, last: null };
+  stopRest(true); rest = { end: keepEnd || Date.now() + sec * 1000, last: null, next: nextTxt };
+  if (!keepEnd) pushSchedule();
   if (S.active) { S.active.restEnd = rest.end; save(); }
   const el = document.createElement('div'); el.className = 'timer'; el.id = 'timer';
   el.innerHTML = `<span class="mute small" style="color:inherit;opacity:.7" id="tLbl">Descanso</span><span class="big num" id="tLeft"></span><button class="sm" data-a="restSub" aria-label="Quitar 15 segundos">−15</button><button class="sm" data-a="restAdd" aria-label="Añadir 15 segundos">+15</button><button class="sm" data-a="restStop">Saltar</button>`;
@@ -578,8 +609,8 @@ function restDone() {
   el.classList.add('done'); el.innerHTML = `<span class="big nowrap" style="font-size:20px">Descanso terminado</span><button class="sm" data-a="restStop">OK</button>`;
   setTimeout(() => { if (!rest) { $('#timer')?.remove(); keepAwake(false); } }, 6000);
 }
-function stopRest(restart) { if (rest) clearInterval(rest.int); rest = null; $('#timer')?.remove();
-  if (!restart) { if (S.active?.restEnd) { delete S.active.restEnd; save(); } keepAwake(false); } }
+function stopRest(restart) { const had = !!rest; if (rest) clearInterval(rest.int); rest = null; $('#timer')?.remove();
+  if (!restart) { if (had || S.active?.restEnd) pushCancel(); if (S.active?.restEnd) { delete S.active.restEnd; save(); } keepAwake(false); } }
 // Al volver a la app (o si el iPhone la recargó), el descanso sigue donde iba
 function resumeRest() {
   const e = S.active?.restEnd; if (!e || rest) return;
@@ -920,12 +951,13 @@ VIEWS.ajustes = () => {
     <label class="f" style="grid-column:1/-1">Series de aproximación (calentamiento) por ejercicio<select data-i="warmups">${[0, 1, 2, 3].map(v => `<option value="${v}" ${num(S.warmups) === v ? 'selected' : ''}>${v ? v + (v === 2 ? ' (≈50 % y 75 % del peso)' : '') : 'Ninguna'}</option>`).join('')}</select></label>
     <label class="f" style="grid-column:1/-1">Recordatorio «Cómo progresar» al entrenar<select data-i="showProg"><option value="1" ${S.showProg !== false ? 'selected' : ''}>Mostrar</option><option value="0" ${S.showProg === false ? 'selected' : ''}>Ocultar</option></select></label>
     <label class="f" style="grid-column:1/-1">Supermercado preferido (sus productos salen primero al buscar)<select data-i="store"><option value="">Ninguno</option>${Object.entries(STORES).map(([k, v]) => `<option value="${k}" ${S.store === k ? 'selected' : ''}>${v.name}</option>`).join('')}</select></label></div></section>
+  ${pushCard()}
   <section class="card"><h3>Importar plan</h3><p class="small mute">Carga un archivo de plan de Forja (rutinas, dieta semanal, objetivos). Se <b>añade</b> a lo que tienes: no borra tu historial, tus entrenos de Hevy ni tus medidas.</p>
     <label class="btn" for="planF" style="width:100%;cursor:pointer">Importar archivo de plan</label><input id="planF" type="file" accept="application/json,.json" hidden><p class="small mute" id="planMsg"></p></section>
   <section class="card"><h3>Copia de seguridad</h3><p class="small mute">Tus datos se guardan solo en este móvil. Descarga una copia de vez en cuando.</p>
     <div class="grid2"><button data-a="export">Descargar copia</button><label class="btn" for="impF" style="cursor:pointer">Restaurar copia</label></div><input id="impF" type="file" accept="application/json,.json" hidden>
     <button class="ghost danger" style="width:100%;margin-top:10px" data-a="reset">Borrar todos los datos</button></section>
-  <p class="small mute" style="text-align:center">Forja <b>versión 19</b> · datos de alimentos de Open Food Facts (ODbL)</p>`;
+  <p class="small mute" style="text-align:center">Forja <b>versión 20</b> · datos de alimentos de Open Food Facts (ODbL)</p>`;
 };
 function suggest() {
   const p = S.profile, w = num(p.weight), bmr = 10 * w + 6.25 * num(p.height) - 5 * num(p.age) + (p.sex === 'h' ? 5 : -161);
@@ -1005,7 +1037,7 @@ const ACT = {
   doneSet: b => { const it = S.active.items[+b.dataset.e], k = +b.dataset.s, s = it.sets[k], prevAll = lastSetsOf(it.exId, S.active.id), I = setInfo(it, k, prevAll);
     const before = s.wu ? null : it.sets.slice(0, k).filter(x => !x.wu).pop(), hasPrev = !s.wu && !!prevAll[k - it.sets.filter(x => x.wu).length];
     if (!s.done) { if (s.w === '') s.w = I.wPh || (before ? before.w : ''); if (s.r === '' && !hasPrev && before) s.r = before.r; if (s.r === '') s.r = I.rPh; if (s.w === '') s.w = '0'; }
-    audioUnlock(); s.done = !s.done; save(); render(); if (s.done) startRest(s.wu ? wuRest(it, k) : (it.rest || 90)); },
+    audioUnlock(); s.done = !s.done; save(); render(); nextTxt = s.done ? nextUp(+b.dataset.e) : ''; if (s.done) startRest(s.wu ? wuRest(it, k) : (it.rest || 90)); },
   addSet: b => { const it = S.active.items[+b.dataset.e], l = it.sets.filter(x => !x.wu).pop(); it.sets.push({ w: l ? l.w : '', r: l ? l.r : '', done: false }); save(); render(); },
   delSet: b => { const st = S.active.items[+b.dataset.e].sets; if (st.filter(x => !x.wu).length > 1) st.pop(); save(); render(); },
   exMenu: b => { const e = +b.dataset.e; sheet(exOf(S.active.items[e].exId).name, `<div class="grid2"><button data-a="exMv" data-e="${e}" data-d="-1">↑ Subir</button><button data-a="exMv" data-e="${e}" data-d="1">↓ Bajar</button></div><button class="danger" style="width:100%;margin-top:10px" data-a="exDel" data-e="${e}">Quitar ejercicio</button>`); },
@@ -1017,8 +1049,12 @@ const ACT = {
     if (!A.items.length) return toast('Marca al menos una serie con ✓');
     A.end = Date.now(); delete A.restEnd; S.workouts.push(A); S.active = null; stopRest(); save(); toast('¡Entreno guardado!'); location.hash = 'entreno'; render(); },
   discardWk: b => { if (b.dataset.sure) { S.active = null; stopRest(); save(); render(); } else { b.dataset.sure = 1; b.textContent = 'Toca otra vez para descartar'; } },
-  restAdd: () => { audioUnlock(); if (rest) { rest.end += 15000; S.active && (S.active.restEnd = rest.end, save()); restTick(); } },
-  restSub: () => { audioUnlock(); if (rest) { rest.end -= 15000; S.active && (S.active.restEnd = rest.end, save()); restTick(); } },
+  restAdd: () => { audioUnlock(); if (rest) { rest.end += 15000; S.active && (S.active.restEnd = rest.end, save()); restTick(); rest && pushSchedule(); } },
+  restSub: () => { audioUnlock(); if (rest) { rest.end -= 15000; S.active && (S.active.restEnd = rest.end, save()); restTick(); rest ? pushSchedule() : pushCancel(); } },
+  pushOn: () => pushEnable(),
+  pushOff: () => pushDisable(),
+  pushTest: async () => { const ok = await pushCall('/schedule', { at: Date.now() + 10000, title: 'Prueba de Forja', body: 'Si ves esto, los avisos funcionan 💪' });
+    $('#pushMsg').textContent = ok ? 'Enviado. Bloquea el móvil o sal de la app: en 10 s te llega.' : 'No se pudo contactar con el servidor. ¿Tienes conexión?'; },
   restStop: () => stopRest(),
   showWk: b => showWorkout(b.dataset.id),
   wkNav: b => { wkOff = Math.min(0, wkOff + +b.dataset.d); render(); },

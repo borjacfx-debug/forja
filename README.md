@@ -27,3 +27,13 @@ Instalar en el móvil:
 python3 -m http.server 8000
 ```
 y abre http://localhost:8000
+
+## Avisos de fin de descanso (carpeta `push/`)
+
+Servidor pequeño en Cloudflare Workers (plan gratuito) que manda la notificación cuando acaba el descanso,
+aunque la app esté cerrada. Solo guarda la suscripción push y la hora del aviso.
+
+- Dirección: https://forja-push.forja-avisos.workers.dev
+- Publicar cambios: `cd push && npx wrangler deploy` (con un token de Cloudflare con permiso de Workers).
+- La clave privada VAPID está guardada como secreto `VAPID_PRIVATE_JWK` en Cloudflare (no está en el repositorio).
+  La pública está en `push/wrangler.toml` y en `app.js` (`PUSH_KEY`): si se cambia, hay que cambiarla en los dos.
