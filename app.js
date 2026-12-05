@@ -957,7 +957,7 @@ VIEWS.ajustes = () => {
   <section class="card"><h3>Copia de seguridad</h3><p class="small mute">Tus datos se guardan solo en este móvil. Descarga una copia de vez en cuando.</p>
     <div class="grid2"><button data-a="export">Descargar copia</button><label class="btn" for="impF" style="cursor:pointer">Restaurar copia</label></div><input id="impF" type="file" accept="application/json,.json" hidden>
     <button class="ghost danger" style="width:100%;margin-top:10px" data-a="reset">Borrar todos los datos</button></section>
-  <p class="small mute" style="text-align:center">Forja <b>versión 23</b> · datos de alimentos de Open Food Facts (ODbL)</p>`;
+  <p class="small mute" style="text-align:center">Forja <b>versión 24</b> · datos de alimentos de Open Food Facts (ODbL)</p>`;
 };
 function suggest() {
   const p = S.profile, w = num(p.weight), bmr = 10 * w + 6.25 * num(p.height) - 5 * num(p.age) + (p.sex === 'h' ? 5 : -161);
@@ -976,6 +976,11 @@ function importPlan(d) {
   if ((d.routines || []).length) S.routines = S.routines.filter(r => !['r-torso', 'r-pierna'].includes(r.id)); // fuera las de ejemplo
   (d.routines || []).forEach(r => { r = { ...r, items: r.items.map(i => ({ ...i, exId: map[i.exId] || i.exId })) };
     const i = S.routines.findIndex(x => x.id === r.id); if (i >= 0) S.routines[i] = r; else S.routines.push(r); });
+  // Reordenar rutinas que ya tienes sin tocar nada de cada ejercicio (series, RIR, técnica...)
+  let nre = 0;
+  Object.entries(d.reorder || {}).forEach(([rid, ids]) => { const r = S.routines.find(x => x.id === rid); if (!r) return;
+    const rank = it => { const i = ids.indexOf(it.exId); return i < 0 ? 999 : i; };
+    r.items = r.items.map((it, k) => [it, k]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(x => x[0]); nre++; });
   if (d.routineWeek) S.routineWeek = { ...d.routineWeek };
   Object.assign(S.foods, d.foods || {});
   (d.plans || []).forEach(p => { const i = S.plans.findIndex(x => x.id === p.id); if (i >= 0) S.plans[i] = p; else S.plans.push(p); });
@@ -984,7 +989,7 @@ function importPlan(d) {
   if (d.profile) Object.assign(S.profile, d.profile);
   save();
   const nr = (d.routines || []).length, np = (d.plans || []).length, nt = (d.exercises || []).filter(x => x.tech).length;
-  return 'Cargado: ' + [nt && !nr && `técnica de ${nt} ${nt === 1 ? 'ejercicio' : 'ejercicios'}`, nr && `${nr} ${nr === 1 ? 'rutina' : 'rutinas'}`, np && `${np} ${np === 1 ? 'día' : 'días'} de dieta`].filter(Boolean).join(' y ');
+  return 'Cargado: ' + [nre && `nuevo orden en ${nre} ${nre === 1 ? 'rutina' : 'rutinas'}`, nt && !nr && `técnica de ${nt} ${nt === 1 ? 'ejercicio' : 'ejercicios'}`, nr && `${nr} ${nr === 1 ? 'rutina' : 'rutinas'}`, np && `${np} ${np === 1 ? 'día' : 'días'} de dieta`].filter(Boolean).join(' y ');
 }
 afterRenderHook('ajustes', () => {
   // Los dos botones aceptan los dos tipos de archivo: plan (se añade) o copia de seguridad (se restaura)
