@@ -957,7 +957,7 @@ VIEWS.ajustes = () => {
   <section class="card"><h3>Copia de seguridad</h3><p class="small mute">Tus datos se guardan solo en este móvil. Descarga una copia de vez en cuando.</p>
     <div class="grid2"><button data-a="export">Descargar copia</button><label class="btn" for="impF" style="cursor:pointer">Restaurar copia</label></div><input id="impF" type="file" accept="application/json,.json" hidden>
     <button class="ghost danger" style="width:100%;margin-top:10px" data-a="reset">Borrar todos los datos</button></section>
-  <p class="small mute" style="text-align:center">Forja <b>versión 24</b> · datos de alimentos de Open Food Facts (ODbL)</p>`;
+  <p class="small mute" style="text-align:center">Forja <b>versión 25</b> · datos de alimentos de Open Food Facts (ODbL)</p>`;
 };
 function suggest() {
   const p = S.profile, w = num(p.weight), bmr = 10 * w + 6.25 * num(p.height) - 5 * num(p.age) + (p.sex === 'h' ? 5 : -161);
@@ -979,7 +979,8 @@ function importPlan(d) {
   // Reordenar rutinas que ya tienes sin tocar nada de cada ejercicio (series, RIR, técnica...)
   let nre = 0;
   Object.entries(d.reorder || {}).forEach(([rid, ids]) => { const r = S.routines.find(x => x.id === rid); if (!r) return;
-    const rank = it => { const i = ids.indexOf(it.exId); return i < 0 ? 999 : i; };
+    const want = ids.map(i => map[i] || i); // el ejercicio puede tener otro id en este móvil (p. ej. si vino de Hevy)
+    const rank = it => { const i = want.indexOf(it.exId); return i < 0 ? 999 : i; };
     r.items = r.items.map((it, k) => [it, k]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(x => x[0]); nre++; });
   if (d.routineWeek) S.routineWeek = { ...d.routineWeek };
   Object.assign(S.foods, d.foods || {});
