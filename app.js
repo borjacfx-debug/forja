@@ -618,9 +618,10 @@ function haptic() {
 }
 async function keepAwake(on) { try { if (on && !wake && navigator.wakeLock) { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => wake = null); } else if (!on && wake) { await wake.release(); wake = null; } } catch (e) {} }
 let nextTxt = '';
-function nextUp(e) { const A = S.active, it = A.items[e], k = it.sets.findIndex(x => !x.done);
-  if (k >= 0) { const I = setInfo(it, k, lastSetsOf(it.exId, A.id)); return `Siguiente: ${exOf(it.exId).name} · ${I.wu ? 'aproximación ' + I.label : 'serie ' + I.label}`; }
-  const n = A.items.find((x, j) => j > e && x.sets.some(y => !y.done)); return n ? `Siguiente: ${exOf(n.exId).name}` : '¡Último descanso!'; }
+// Texto del aviso: nunca nombra las aproximaciones (C1, C2), que a veces te saltas
+function nextUp(e) { const A = S.active, it = A.items[e], k = it.sets.findIndex(x => !x.done && !x.wu);
+  if (k >= 0) return `Siguiente: ${exOf(it.exId).name} · serie ${setInfo(it, k, []).label}`;
+  const n = A.items.find((x, j) => j > e && x.sets.some(y => !y.done && !y.wu)); return n ? `Siguiente: ${exOf(n.exId).name}` : '¡Último descanso!'; }
 function startRest(sec, keepEnd) {
   stopRest(true); rest = { end: keepEnd || Date.now() + sec * 1000, last: null, next: nextTxt };
   if (!keepEnd) pushSchedule();
@@ -991,7 +992,7 @@ VIEWS.ajustes = () => {
   <section class="card"><h3>Copia de seguridad</h3><p class="small mute">Tus datos se guardan solo en este móvil. Descarga una copia de vez en cuando.</p>
     <div class="grid2"><button data-a="export">Descargar copia</button><label class="btn" for="impF" style="cursor:pointer">Restaurar copia</label></div><input id="impF" type="file" accept="application/json,.json" hidden>
     <button class="ghost danger" style="width:100%;margin-top:10px" data-a="reset">Borrar todos los datos</button></section>
-  <p class="small mute" style="text-align:center">Forja <b>versión 29</b> · datos de alimentos de Open Food Facts (ODbL)</p>`;
+  <p class="small mute" style="text-align:center">Forja <b>versión 30</b> · datos de alimentos de Open Food Facts (ODbL)</p>`;
 };
 function suggest() {
   const p = S.profile, w = num(p.weight), bmr = 10 * w + 6.25 * num(p.height) - 5 * num(p.age) + (p.sex === 'h' ? 5 : -161);
