@@ -65,6 +65,7 @@ export class RestTimer {
   constructor(state, env) { this.state = state; this.env = env; }
   async fetch(req) {
     const d = await req.json();
+    if (d.op === 'status') return Response.json((await this.state.storage.get('last')) || null);
     if (d.op === 'cancel') { await this.state.storage.deleteAlarm(); await this.state.storage.delete('job'); return new Response('ok'); }
     await this.state.storage.put('job', { sub: d.sub, msg: d.msg });
     await this.state.storage.setAlarm(d.at);
@@ -73,8 +74,9 @@ export class RestTimer {
   async alarm() {
     const job = await this.state.storage.get('job'); if (!job) return;
     await this.state.storage.delete('job');
-    const r = await sendPush(job.sub, job.msg, this.env);
-    if (!r.ok) console.log('push', r.status, await r.text());
+    const r = await sendPush(job.sub, job.msg, this.env), text = r.ok ? '' : (await r.text()).slice(0, 200);
+    await this.state.storage.put('last', { status: r.status, text, at: Date.now() }); // lo consulta la app (/status)
+    if (!r.ok) console.log('push', r.status, text);
   }
 }
 
@@ -83,10 +85,11 @@ export default {
     const h = cors(req, env), url = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { headers: h });
     if (req.method === 'GET' && url.pathname === '/') return new Response('Forja avisos OK', { headers: h });
-    if (req.method !== 'POST' || !['/schedule', '/cancel'].includes(url.pathname)) return new Response('no', { status: 404, headers: h });
+    if (req.method !== 'POST' || !['/schedule', '/cancel', '/status'].includes(url.pathname)) return new Response('no', { status: 404, headers: h });
     let d; try { d = await req.json(); } catch (e) { return new Response('json', { status: 400, headers: h }); }
     if (!validSub(d.sub || {}, env)) return new Response('sub', { status: 400, headers: h });
     const stub = env.TIMER.get(env.TIMER.idFromName(d.sub.endpoint));
+    if (url.pathname === '/status') return new Response(await (await stub.fetch('https://do/', { method: 'POST', body: JSON.stringify({ op: 'status' }) })).text(), { headers: { ...h, 'content-type': 'application/json' } });
     if (url.pathname === '/cancel') { await stub.fetch('https://do/', { method: 'POST', body: JSON.stringify({ op: 'cancel' }) }); return new Response('ok', { headers: h }); }
     const at = Number(d.at), now = Date.now();
     if (!(at > now - 5e3 && at < now + MAX_AHEAD)) return new Response('at', { status: 400, headers: h });

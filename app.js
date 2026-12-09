@@ -555,6 +555,14 @@ async function pushEnable() {
     S.push = sub.toJSON(); save(); render(); toast('Avisos activados');
   } catch (e) { toast('No se pudieron activar los avisos'); }
 }
+// La suscripción es de ESTE móvil/instalación: si ya no existe (p. ej. reinstalaste la app y restauraste copia), se quita
+async function pushCheck() {
+  if (!S.push) return;
+  try { if (!pushOk() || Notification.permission !== 'granted') throw 0;
+    const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription(); if (!sub) throw 0;
+    if (sub.endpoint !== S.push.endpoint) { S.push = sub.toJSON(); save(); }
+  } catch (e) { S.push = null; save(); if (viewName() === 'ajustes') render(); toast('Vuelve a activar los avisos del descanso (Ajustes)'); }
+}
 async function pushDisable() { pushCancel(); try { const reg = await navigator.serviceWorker.ready; (await reg.pushManager.getSubscription())?.unsubscribe(); } catch (e) {} S.push = null; save(); render(); }
 function pushCard() {
   const on = !!S.push;
@@ -979,7 +987,7 @@ VIEWS.ajustes = () => {
   <section class="card"><h3>Copia de seguridad</h3><p class="small mute">Tus datos se guardan solo en este móvil. Descarga una copia de vez en cuando.</p>
     <div class="grid2"><button data-a="export">Descargar copia</button><label class="btn" for="impF" style="cursor:pointer">Restaurar copia</label></div><input id="impF" type="file" accept="application/json,.json" hidden>
     <button class="ghost danger" style="width:100%;margin-top:10px" data-a="reset">Borrar todos los datos</button></section>
-  <p class="small mute" style="text-align:center">Forja <b>versión 27</b> · datos de alimentos de Open Food Facts (ODbL)</p>`;
+  <p class="small mute" style="text-align:center">Forja <b>versión 28</b> · datos de alimentos de Open Food Facts (ODbL)</p>`;
 };
 function suggest() {
   const p = S.profile, w = num(p.weight), bmr = 10 * w + 6.25 * num(p.height) - 5 * num(p.age) + (p.sex === 'h' ? 5 : -161);
@@ -1020,7 +1028,7 @@ afterRenderHook('ajustes', () => {
     let d; try { d = JSON.parse(await file.text()); } catch (err) { return toast('No se pudo leer el archivo'); }
     try {
       if (d && d.forja === 'plan') { toast(importPlan(d)); location.hash = 'hoy'; return; }
-      if (d && d.days && d.workouts) { const push = S.push; S = Object.assign(fresh(), d); if (push && !S.push) S.push = push; save(); { const nw = S.workouts.length, nd = Object.keys(S.days).length; toast(`Copia restaurada: ${nw} ${nw === 1 ? 'entreno' : 'entrenos'} y ${nd} ${nd === 1 ? 'día' : 'días'}`); } location.hash = 'hoy'; render(); return; }
+      if (d && d.days && d.workouts) { const push = S.push || null; S = Object.assign(fresh(), d); S.push = push; save(); { const nw = S.workouts.length, nd = Object.keys(S.days).length; toast(`Copia restaurada: ${nw} ${nw === 1 ? 'entreno' : 'entrenos'} y ${nd} ${nd === 1 ? 'día' : 'días'}`); } location.hash = 'hoy'; render(); return; }
       toast('Ese archivo no es de Forja');
     } catch (err) { toast(err.message || 'No se pudo cargar el archivo'); } };
   $('#planF')?.addEventListener('change', loadFile);
@@ -1089,7 +1097,13 @@ const ACT = {
   beepTest: () => { audioUnlock(); setTimeout(() => beep(true), 400); },
   pushOff: () => pushDisable(),
   pushTest: async () => { const ok = await pushCall('/schedule', { at: Date.now() + 10000, title: 'Prueba de Forja', body: 'Si ves esto, los avisos funcionan 💪' });
-    $('#pushMsg').textContent = ok ? 'Enviado. Bloquea el móvil o sal de la app: en 10 s te llega.' : 'No se pudo contactar con el servidor. ¿Tienes conexión?'; },
+    const msg = t => { const el = $('#pushMsg'); if (el) el.textContent = t; };
+    if (!ok) return msg('No se pudo contactar con el servidor. ¿Tienes conexión?');
+    msg('Enviado. Bloquea el móvil o sal de la app: en 10 s te llega.');
+    setTimeout(async () => { try { const st = await (await fetch(PUSH_URL + '/status', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sub: S.push }) })).json();
+      if (!st) return; if (st.status < 300) msg('✓ Apple ha aceptado el aviso. Si no te ha llegado, mira Ajustes del iPhone → Notificaciones → Forja.');
+      else if (st.status === 404 || st.status === 410) { await pushDisable(); toast('Esta activación ya no vale: pulsa «Activar avisos» otra vez'); }
+      else msg(`Apple ha rechazado el aviso (error ${st.status}). Mándame captura de esto.`); } catch (e) {} }, 13000); },
   restStop: () => stopRest(),
   showWk: b => showWorkout(b.dataset.id),
   wkNav: b => { wkOff = Math.min(0, wkOff + +b.dataset.d); render(); },
@@ -1156,5 +1170,5 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (!hadCtl || reloaded) { hadCtl = true; return; } reloaded = true; location.reload(); });
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && cur !== todayKey() && viewName() === 'hoy') { cur = todayKey(); render(); } });
-syncWarmups(); render(); resumeRest();
+syncWarmups(); render(); resumeRest(); pushCheck();
 }
