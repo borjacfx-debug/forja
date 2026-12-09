@@ -563,7 +563,8 @@ function pushCard() {
     ${on ? `<p class="small" style="color:var(--ok);font-weight:600">✓ Activados en este móvil</p><div class="grid2"><button data-a="pushTest">Probar (10 s)</button><button data-a="pushOff">Desactivar</button></div><p class="small mute" id="pushMsg"></p>`
       : `<button class="pri" style="width:100%" data-a="pushOn">Activar avisos</button>`}
     <label class="f">Pitido final con el móvil en silencio<select data-i="loudRest"><option value="0" ${!S.loudRest ? 'selected' : ''}>No (respeta el silencio)</option><option value="1" ${S.loudRest ? 'selected' : ''}>Sí, que suene igual</option></select></label>
-    <p class="small mute" style="margin:4px 0 0">Si lo activas, puede que tu música (Spotify…) se pause al sonar el pitido. Pruébalo y elige.</p></section>`;
+    <p class="small mute" style="margin:4px 0 0">Si lo activas, puede que tu música (Spotify…) se pause al sonar el pitido. Pruébalo y elige.</p>
+    <button style="width:100%;margin-top:8px" data-a="beepTest">🔊 Probar pitido</button></section>`;
 }
 // iPhone solo deja sonar si el audio se "desbloquea" con un toque: lo hacemos al marcar la serie
 // Sonido en modo silencio: en iPhone el audio de <audio> suena aunque esté en silencio (el de Web Audio no).
@@ -978,7 +979,7 @@ VIEWS.ajustes = () => {
   <section class="card"><h3>Copia de seguridad</h3><p class="small mute">Tus datos se guardan solo en este móvil. Descarga una copia de vez en cuando.</p>
     <div class="grid2"><button data-a="export">Descargar copia</button><label class="btn" for="impF" style="cursor:pointer">Restaurar copia</label></div><input id="impF" type="file" accept="application/json,.json" hidden>
     <button class="ghost danger" style="width:100%;margin-top:10px" data-a="reset">Borrar todos los datos</button></section>
-  <p class="small mute" style="text-align:center">Forja <b>versión 26</b> · datos de alimentos de Open Food Facts (ODbL)</p>`;
+  <p class="small mute" style="text-align:center">Forja <b>versión 27</b> · datos de alimentos de Open Food Facts (ODbL)</p>`;
 };
 function suggest() {
   const p = S.profile, w = num(p.weight), bmr = 10 * w + 6.25 * num(p.height) - 5 * num(p.age) + (p.sex === 'h' ? 5 : -161);
@@ -1085,6 +1086,7 @@ const ACT = {
   restAdd: () => { audioUnlock(); if (rest) { rest.end += 15000; S.active && (S.active.restEnd = rest.end, save()); restTick(); rest && pushSchedule(); } },
   restSub: () => { audioUnlock(); if (rest) { rest.end -= 15000; S.active && (S.active.restEnd = rest.end, save()); restTick(); rest ? pushSchedule() : pushCancel(); } },
   pushOn: () => pushEnable(),
+  beepTest: () => { audioUnlock(); setTimeout(() => beep(true), 400); },
   pushOff: () => pushDisable(),
   pushTest: async () => { const ok = await pushCall('/schedule', { at: Date.now() + 10000, title: 'Prueba de Forja', body: 'Si ves esto, los avisos funcionan 💪' });
     $('#pushMsg').textContent = ok ? 'Enviado. Bloquea el móvil o sal de la app: en 10 s te llega.' : 'No se pudo contactar con el servidor. ¿Tienes conexión?'; },
