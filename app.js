@@ -561,10 +561,30 @@ function pushCard() {
   return `<section class="card"><h3>Aviso al acabar el descanso</h3>
     <p class="small mute">Te llega una notificación (suena y vibra como cualquier otra) aunque tengas la app cerrada o el móvil bloqueado.${!on && !standalone() ? ' <b>Abre Forja desde el icono de la pantalla de inicio para activarlo.</b>' : ''}</p>
     ${on ? `<p class="small" style="color:var(--ok);font-weight:600">✓ Activados en este móvil</p><div class="grid2"><button data-a="pushTest">Probar (10 s)</button><button data-a="pushOff">Desactivar</button></div><p class="small mute" id="pushMsg"></p>`
-      : `<button class="pri" style="width:100%" data-a="pushOn">Activar avisos</button>`}</section>`;
+      : `<button class="pri" style="width:100%" data-a="pushOn">Activar avisos</button>`}
+    <label class="f">Pitido final con el móvil en silencio<select data-i="loudRest"><option value="0" ${!S.loudRest ? 'selected' : ''}>No (respeta el silencio)</option><option value="1" ${S.loudRest ? 'selected' : ''}>Sí, que suene igual</option></select></label>
+    <p class="small mute" style="margin:4px 0 0">Si lo activas, puede que tu música (Spotify…) se pause al sonar el pitido. Pruébalo y elige.</p></section>`;
 }
 // iPhone solo deja sonar si el audio se "desbloquea" con un toque: lo hacemos al marcar la serie
+// Sonido en modo silencio: en iPhone el audio de <audio> suena aunque esté en silencio (el de Web Audio no).
+// Contrapartida: al sonar puede pausar la música de otra app. Por eso es opcional (Ajustes).
+let loudEl = null, loudReady = false;
+function beepWav() {
+  const sr = 22050, parts = [[1046, 0, .22], [1046, .3, .22], [1046, .6, .22], [1568, .9, .5]], n = Math.round(sr * 1.5), pcm = new Int16Array(n);
+  parts.forEach(([f, at, dur]) => { const a = Math.round(at * sr), b = Math.round((at + dur) * sr);
+    for (let i = a; i < b && i < n; i++) { const t = (i - a) / sr, env = Math.min(1, t / .01, (dur - t) / .03); pcm[i] = Math.sign(Math.sin(2 * Math.PI * f * t)) * 9000 * env; } });
+  const buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf), w = (o, str) => [...str].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+  new Uint8Array(buf, 44).set(new Uint8Array(pcm.buffer)); return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+}
+function loudUnlock() { // hay que "estrenarlo" con un toque; se hace en silencio una sola vez
+  if (!S.loudRest || loudReady) return;
+  try { loudEl ||= Object.assign(new Audio(beepWav()), { preload: 'auto' }); loudEl.muted = true;
+    loudEl.play().then(() => { loudEl.pause(); loudEl.currentTime = 0; loudEl.muted = false; loudReady = true; }).catch(() => {}); } catch (e) {}
+}
 function audioUnlock() {
+  loudUnlock();
   try { if (navigator.audioSession) navigator.audioSession.type = 'transient';
     actx ||= new (window.AudioContext || window.webkitAudioContext)(); if (actx.state !== 'running') actx.resume();
     const s = actx.createBufferSource(); s.buffer = actx.createBuffer(1, 1, 22050); s.connect(actx.destination); s.start(0); } catch (e) {}
@@ -573,7 +593,8 @@ function tone(f, at, dur, vol) { const o = actx.createOscillator(), g = actx.cre
   g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + .01); g.gain.setValueAtTime(vol, t + dur - .03); g.gain.linearRampToValueAtTime(0, t + dur);
   o.connect(g); g.connect(actx.destination); o.start(t); o.stop(t + dur); }
 function beep(final) { try { if (!actx) return; if (actx.state !== 'running') actx.resume();
-  if (final) { [0, .3, .6].forEach(t => tone(1046, t, .22, .35)); tone(1568, .9, .5, .35); } else tone(784, 0, .09, .2); } catch (e) {} }
+  if (final) { if (S.loudRest && loudReady) { loudEl.currentTime = 0; loudEl.play().catch(() => {}); return; }
+    [0, .3, .6].forEach(t => tone(1046, t, .22, .35)); tone(1568, .9, .5, .35); } else tone(784, 0, .09, .2); } catch (e) {} }
 // Vibración: Android la tiene; en iPhone se intenta con el truco del interruptor (iOS 18+)
 let hapEl = null;
 function haptic() {
@@ -957,7 +978,7 @@ VIEWS.ajustes = () => {
   <section class="card"><h3>Copia de seguridad</h3><p class="small mute">Tus datos se guardan solo en este móvil. Descarga una copia de vez en cuando.</p>
     <div class="grid2"><button data-a="export">Descargar copia</button><label class="btn" for="impF" style="cursor:pointer">Restaurar copia</label></div><input id="impF" type="file" accept="application/json,.json" hidden>
     <button class="ghost danger" style="width:100%;margin-top:10px" data-a="reset">Borrar todos los datos</button></section>
-  <p class="small mute" style="text-align:center">Forja <b>versión 25</b> · datos de alimentos de Open Food Facts (ODbL)</p>`;
+  <p class="small mute" style="text-align:center">Forja <b>versión 26</b> · datos de alimentos de Open Food Facts (ODbL)</p>`;
 };
 function suggest() {
   const p = S.profile, w = num(p.weight), bmr = 10 * w + 6.25 * num(p.height) - 5 * num(p.age) + (p.sex === 'h' ? 5 : -161);
@@ -1108,6 +1129,7 @@ document.addEventListener('change', e => {
   else if (i === 'store') { S.store = t.value; }
   else if (i === 'warmups') { S.warmups = num(t.value); syncWarmups(true); }
   else if (i === 'showProg') { S.showProg = t.value === '1'; }
+  else if (i === 'loudRest') { S.loudRest = t.value === '1'; if (S.loudRest) { loudReady = false; loudUnlock(); } }
   else if (i === 'goal') { S.goals[t.dataset.k] = num(t.value); }
   else if (i === 'rcg') { return drawRecipe(); }
   else if (i === 'gar') { const g = dayOf(cur, true).garmin; if (t.value === '') delete g[t.dataset.k]; else g[t.dataset.k] = num(t.value); save(); return render(); }
