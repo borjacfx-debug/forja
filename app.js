@@ -602,7 +602,11 @@ function tone(f, at, dur, vol) { const o = actx.createOscillator(), g = actx.cre
   g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + .01); g.gain.setValueAtTime(vol, t + dur - .03); g.gain.linearRampToValueAtTime(0, t + dur);
   o.connect(g); g.connect(actx.destination); o.start(t); o.stop(t + dur); }
 function beep(final) { try { if (!actx) return; if (actx.state !== 'running') actx.resume();
-  if (final) { if (S.loudRest && loudReady) { loudEl.currentTime = 0; loudEl.play().catch(() => {}); return; }
+  if (final) { if (S.loudRest && loudReady) {
+      // 'playback' = el iPhone lo deja sonar aunque esté en silencio; después volvemos al modo normal
+      try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
+      loudEl.currentTime = 0; loudEl.play().catch(() => {});
+      setTimeout(() => { try { if (navigator.audioSession) navigator.audioSession.type = 'transient'; } catch (e) {} }, 2500); return; }
     [0, .3, .6].forEach(t => tone(1046, t, .22, .35)); tone(1568, .9, .5, .35); } else tone(784, 0, .09, .2); } catch (e) {} }
 // Vibración: Android la tiene; en iPhone se intenta con el truco del interruptor (iOS 18+)
 let hapEl = null;
@@ -987,7 +991,7 @@ VIEWS.ajustes = () => {
   <section class="card"><h3>Copia de seguridad</h3><p class="small mute">Tus datos se guardan solo en este móvil. Descarga una copia de vez en cuando.</p>
     <div class="grid2"><button data-a="export">Descargar copia</button><label class="btn" for="impF" style="cursor:pointer">Restaurar copia</label></div><input id="impF" type="file" accept="application/json,.json" hidden>
     <button class="ghost danger" style="width:100%;margin-top:10px" data-a="reset">Borrar todos los datos</button></section>
-  <p class="small mute" style="text-align:center">Forja <b>versión 28</b> · datos de alimentos de Open Food Facts (ODbL)</p>`;
+  <p class="small mute" style="text-align:center">Forja <b>versión 29</b> · datos de alimentos de Open Food Facts (ODbL)</p>`;
 };
 function suggest() {
   const p = S.profile, w = num(p.weight), bmr = 10 * w + 6.25 * num(p.height) - 5 * num(p.age) + (p.sex === 'h' ? 5 : -161);
