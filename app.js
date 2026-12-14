@@ -493,8 +493,9 @@ const PROG_HTML = `<details class="card small prog" open><summary style="cursor:
 </details>`;
 const topOf = reps => { const m = String(reps || '').match(/(\d+)\s*$/) || String(reps || '').match(/-(\d+)/); return m ? +m[1] : 0; };
 function stepFor(exId) {
-  const n = norm(exOf(exId).name);
-  if (/mancuerna/.test(n)) return '+1–2 kg por mancuerna';
+  const ex = exOf(exId), n = norm(ex.name);
+  if (ex.equip === 'Peso corporal') return 'más reps, una pausa arriba o algo de lastre';
+  if (/mancuerna/.test(n) || ex.equip === 'Mancuernas') return '+1–2 kg por mancuerna';
   if (/rumano|peso muerto/.test(n)) return '+2,5–5 kg';
   if (/barra|banca|hip thrust|predicador/.test(n)) return '+1–2,5 kg';
   return 'el menor salto de la máquina';
@@ -992,7 +993,7 @@ VIEWS.ajustes = () => {
   <section class="card"><h3>Copia de seguridad</h3><p class="small mute">Tus datos se guardan solo en este móvil. Descarga una copia de vez en cuando.</p>
     <div class="grid2"><button data-a="export">Descargar copia</button><label class="btn" for="impF" style="cursor:pointer">Restaurar copia</label></div><input id="impF" type="file" accept="application/json,.json" hidden>
     <button class="ghost danger" style="width:100%;margin-top:10px" data-a="reset">Borrar todos los datos</button></section>
-  <p class="small mute" style="text-align:center">Forja <b>versión 30</b> · datos de alimentos de Open Food Facts (ODbL)</p>`;
+  <p class="small mute" style="text-align:center">Forja <b>versión 31</b> · datos de alimentos de Open Food Facts (ODbL)</p>`;
 };
 function suggest() {
   const p = S.profile, w = num(p.weight), bmr = 10 * w + 6.25 * num(p.height) - 5 * num(p.age) + (p.sex === 'h' ? 5 : -161);
@@ -1005,13 +1006,22 @@ function importPlan(d) {
   const map = {};
   (d.exercises || []).forEach(x => {
     const names = [x.name, ...(x.alias || [])].map(normEx), ex = S.exercises.find(e => e.id === x.id) || S.exercises.find(e => names.includes(normEx(e.name)));
-    if (ex) { map[x.id] = ex.id; if (x.tech) ex.tech = x.tech; }
+    if (ex) { map[x.id] = ex.id; if (x.tech) ex.tech = x.tech; if (x.equip && !ex.equip) ex.equip = x.equip; }
     else { S.exercises.push({ id: x.id, name: x.name, muscle: x.muscle || muscleGuess(x.name), equip: x.equip || '', ...(x.tech ? { tech: x.tech } : {}) }); map[x.id] = x.id; }
   });
   if ((d.routines || []).length) S.routines = S.routines.filter(r => !['r-torso', 'r-pierna'].includes(r.id)); // fuera las de ejemplo
   (d.routines || []).forEach(r => { r = { ...r, items: r.items.map(i => ({ ...i, exId: map[i.exId] || i.exId })) };
     const i = S.routines.findIndex(x => x.id === r.id); if (i >= 0) S.routines[i] = r; else S.routines.push(r); });
   // Reordenar rutinas que ya tienes sin tocar nada de cada ejercicio (series, RIR, técnica...)
+  // Cambiar un ejercicio por otro dentro de una rutina, conservando series, reps, RIR y descanso
+  let nsw = 0;
+  (d.swap || []).forEach(w => { const r = S.routines.find(x => x.id === w.routine); if (!r) return;
+    const from = map[w.from] || w.from, to = map[w.to] || w.to, it = r.items.find(i => i.exId === from);
+    if (!it) return; it.exId = to; if (w.tech) it.tech = w.tech; delete it.wu; nsw++; });
+  // Añadir un ejercicio a una rutina si aún no lo tiene
+  (d.add || []).forEach(a => { const r = S.routines.find(x => x.id === a.routine); if (!r) return;
+    const id = map[a.item.exId] || a.item.exId, has = r.items.find(i => i.exId === id);
+    if (!has) { r.items.push({ ...a.item, exId: id }); nsw++; } else if (!has.tech && a.item.tech) has.tech = a.item.tech; });
   let nre = 0;
   Object.entries(d.reorder || {}).forEach(([rid, ids]) => { const r = S.routines.find(x => x.id === rid); if (!r) return;
     const want = ids.map(i => map[i] || i); // el ejercicio puede tener otro id en este móvil (p. ej. si vino de Hevy)
@@ -1025,7 +1035,7 @@ function importPlan(d) {
   if (d.profile) Object.assign(S.profile, d.profile);
   save();
   const nr = (d.routines || []).length, np = (d.plans || []).length, nt = (d.exercises || []).filter(x => x.tech).length;
-  return 'Cargado: ' + [nre && `nuevo orden en ${nre} ${nre === 1 ? 'rutina' : 'rutinas'}`, nt && !nr && `técnica de ${nt} ${nt === 1 ? 'ejercicio' : 'ejercicios'}`, nr && `${nr} ${nr === 1 ? 'rutina' : 'rutinas'}`, np && `${np} ${np === 1 ? 'día' : 'días'} de dieta`].filter(Boolean).join(' y ');
+  return 'Cargado: ' + [nsw && `${nsw} ${nsw === 1 ? 'cambio de ejercicio' : 'cambios de ejercicio'}`, !nsw && nre && `nuevo orden en ${nre} ${nre === 1 ? 'rutina' : 'rutinas'}`, nt && !nr && `técnica de ${nt} ${nt === 1 ? 'ejercicio' : 'ejercicios'}`, nr && `${nr} ${nr === 1 ? 'rutina' : 'rutinas'}`, np && `${np} ${np === 1 ? 'día' : 'días'} de dieta`].filter(Boolean).join(' y ');
 }
 afterRenderHook('ajustes', () => {
   // Los dos botones aceptan los dos tipos de archivo: plan (se añade) o copia de seguridad (se restaura)
