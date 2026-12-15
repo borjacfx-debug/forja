@@ -152,7 +152,7 @@ const bench = (len = 1.15, z = -.35, y = .44) => grp(box(.3, .07, len, M.pad, [0
 const seat = (y = .42, back = true, z = 0) => grp(box(.36, .07, .4, M.pad, [0, y, z]), cyl(.03, y, M.dark, [0, y / 2, z]), box(.5, .03, .5, M.dark, [0, .015, z]), ...(back ? [box(.36, .6, .07, M.pad, [0, y + .35, z - .23], [-8, 0, 0])] : []));
 const tower = (z = .55, y = 2.1) => grp(box(.09, y, .09, M.dark, [0, y / 2, z]), cyl(.045, .03, M.steel, [0, y - .05, z - .06], [0, 0, 90]), box(.5, .03, .4, M.dark, [0, .015, z]));
 const mat2 = (w = .8, d = 1.8, z = 0) => grp(box(w, .025, d, M.pad, [0, .012, z]));
-const ez = () => grp(cyl(.012, 1.2, M.steel, [0, 0, 0], [0, 0, 90]), cyl(.12, .035, M.plate, [.47, 0, 0], [0, 0, 90]), cyl(.12, .035, M.plate, [-.47, 0, 0], [0, 0, 90]), cyl(.022, .14, M.steel, [.55, 0, 0], [0, 0, 90]), cyl(.022, .14, M.steel, [-.55, 0, 0], [0, 0, 90]));
+const ez = () => grp(cyl(.012, 1.2, M.steel, [0, 0, 0], [0, 0, 90]), cyl(.1, .03, M.plate, [.44, 0, 0], [0, 0, 90]), cyl(.1, .03, M.plate, [-.44, 0, 0], [0, 0, 90]), cyl(.02, .2, M.steel, [.5, 0, 0], [0, 0, 90]), cyl(.02, .2, M.steel, [-.5, 0, 0], [0, 0, 90]));
 const hornPlate = (r = .16, side = 1) => grp(cyl(.022, .2, M.steel, [side * .1, 0, 0], [0, 0, 90]), cyl(r, .04, M.plate, [side * .08, 0, 0], [0, 0, 90]), cyl(r * .9, .035, M.plate, [side * .125, 0, 0], [0, 0, 90]));
 /* Piezas que se mueven con el cuerpo (palancas de máquinas de discos, rodillos, almohadillas) */
 const UPV = new Vector3(0, 1, 0), XV = new Vector3(1, 0, 0), T1 = new Vector3(), T2 = new Vector3(), T3 = new Vector3(), T4 = new Vector3();
@@ -266,8 +266,14 @@ const K = {
     a: { root: [0, .59, 0, -8, 0], sh: [172, 28, 0], el: 8, hip: [95, 10], kn: 95 }, b: { root: [0, .59, 0, -14, 0], sh: [40, 62, 0], el: 120, hip: [95, 10], kn: 95, hd: -8 } },
   row: { m: ['upb', 'lats'], s: ['bic', 'rdelt'], tool: 'grip', scene: () => grp(seat(.42, false), box(.32, .5, .08, M.pad, [0, .98, .3], [8, 0, 0]), box(.06, .9, .06, M.dark, [0, .5, .4]), box(.6, .03, .7, M.dark, [0, .015, .15])), cam: [-135, 1.2, 3.1, .85],
     a: { root: SIT, sp: 14, sh: [82, 14, 0], el: 6, hip: [92, 12], kn: 85, an: 5 }, b: { root: SIT, sp: 10, sh: [-8, 32, 0], el: 105, hip: [92, 12], kn: 85, an: 5 } },
-  curl: { m: ['bic'], s: ['fore'], tool: 'db', scene: () => grp(box(.36, .42, .07, M.pad, [0, 1.0, .32], [-50, 0, 0]), box(.4, .07, .3, M.pad, [0, .42, -.05]), cyl(.03, .42, M.dark, [0, .21, -.05]), box(.5, .03, .5, M.dark, [0, .015, 0])), cam: [50, 1.1, 3, .95],
-    a: { root: [0, .59, -.05, 0, 0], sp: 10, sh: [45, 10, 0], el: 10, hip: [88, 10], kn: 90 }, b: { root: [0, .59, -.05, 0, 0], sp: 10, sh: [45, 10, 0], el: 125, hip: [88, 10], kn: 90 } },
+  // curl predicador: sentado, axilas en el borde, brazos apoyados en el atril inclinado (45°) con barra Z
+  curl: { m: ['bic'], s: ['fore'], tool: 'ez', cam: [60, 1.05, 3, .9],
+    scene: () => { const o = grp(box(.4, .07, .3, M.pad, [0, .42, -.05]), cyl(.03, .42, M.dark, [0, .21, -.05]), box(.5, .03, .9, M.dark, [0, .015, .2]), box(.06, .75, .06, M.dark, [0, .375, .42])); o.userData.pad = box(.46, .06, .4, M.pad, [0, 0, 0], [45, 0, 0]); o.add(o.userData.pad); return o; },
+    upd: (o) => { // el atril va justo debajo de los brazos (parte de atrás del brazo apoyada)
+      const sh = jw('shL', new Vector3()).add(jw('shR', T2)).multiplyScalar(.5), el = jw('elL', new Vector3()).add(jw('elR', T2)).multiplyScalar(.5);
+      const d = el.clone().sub(sh).normalize(), n = new Vector3(0, -d.z, d.y).normalize(); // normal hacia arriba-delante
+      o.userData.pad.position.copy(sh).lerp(el, .6).addScaledVector(n, .08); o.userData.pad.quaternion.setFromUnitVectors(new Vector3(0, 0, 1), d); },
+    a: { root: SIT, sp: 12, ch: 4, sh: [50, 9, 0], el: 12, hip: [88, 10], kn: 88, hd: -6 }, b: { root: SIT, sp: 12, ch: 4, sh: [50, 9, 0], el: 128, hip: [88, 10], kn: 88, hd: -6 } },
   triceps: { m: ['tri'], tool: 'handle', cable: [0, 2.1, .45], scene: () => tower(.5), cam: [-110, 1.15, 3.2, 1.05],
     a: { sp: 12, sh: [8, 8, 0], el: 95, hip: [8, 6], kn: 12 }, b: { sp: 12, sh: [-6, 8, 0], el: 6, hip: [8, 6], kn: 12 }, anchor: ['an', 0, [0, .075, 0]] },
   tricepsOH: { m: ['tri'], tool: 'handle', cable: [0, .4, -.55], scene: () => tower(-.6, 1.8), cam: [-110, 1.15, 3.2, 1.05],
@@ -376,7 +382,6 @@ Object.assign(K, {
     scene: () => { const o = grp(seat(.42, false), box(.36, .08, .12, M.pad, [0, .77, .22]), ...[1, -1].map(sd => box(.08, 2.1, .08, M.dark, [sd * .48, 1.05, -.5])), box(1.04, .08, .08, M.dark, [0, 2.08, -.5]), box(1.1, .03, 1.2, M.dark, [0, .015, -.1]));
       for (const sd of [1, -1]) mkLever(o, sd, { x: .48, pivot: [0, 2.05, -.5], plateAt: .3, gripAxis: 'z' }); return o; },
     a: { root: [0, .59, 0, -6, 0], sh: [170, 18, 0], el: 10, hip: [95, 10], kn: 95 }, b: { root: [0, .59, 0, -12, 0], sh: [28, 34, 0], el: 128, hip: [95, 10], kn: 95, hd: -6 } },
-  curl: { ...K.curl, tool: 'ez' },
   hammer: { m: ['bic', 'fore'], s: [], tool: 'db', dbRot: 90, scene: () => grp(), cam: [40, 1.15, 3.2, 1.05],
     a: { sh: [4, 8, 0], el: 8, hip: [0, 5] }, b: { sh: [10, 8, 0], el: 132, hip: [0, 5] }, anchor: ['an', 0, [0, .075, 0]] },
   bayes: { m: ['bic'], s: ['fore'], grip: 'R', cable: [-.22, .5, -.6], cableHand: 'R', scene: () => grp(box(.09, 1.9, .09, M.dark, [-.22, .95, -.66]), cyl(.045, .03, M.steel, [-.22, .5, -.61], [0, 0, 90]), box(.5, .03, .4, M.dark, [-.22, .015, -.66])), cam: [-75, 1.15, 3.2, 1.05],
