@@ -1096,10 +1096,13 @@ VIEWS.ajustes = () => {
   ${pushCard()}
   <section class="card"><h3>Importar plan</h3><p class="small mute">Carga un archivo de plan de Forja (rutinas, dieta semanal, objetivos). Se <b>añade</b> a lo que tienes: no borra tu historial, tus entrenos de Hevy ni tus medidas.</p>
     <label class="btn" for="planF" style="width:100%;cursor:pointer">Importar archivo de plan</label><input id="planF" type="file" accept="application/json,.json" hidden><p class="small mute" id="planMsg"></p></section>
+  ${BETA ? '' : `<section class="card"><h3>Traer entrenos de Forja β</h3><p class="small mute">Añade aquí los entrenos (y los días de dieta) que apuntaste en la versión de prueba. No borra ni cambia nada de lo que ya tienes: lo repetido se salta.</p>
+    <button style="width:100%" data-a="betaPull">Traer de Forja β</button>
+    <label class="btn" for="mergeF" style="width:100%;margin-top:8px;cursor:pointer">Añadir desde una copia de Forja β</label><input id="mergeF" type="file" accept="application/json,.json" hidden></section>`}
   <section class="card"><h3>Copia de seguridad</h3><p class="small mute">Tus datos se guardan solo en este móvil. Descarga una copia de vez en cuando.</p>
     <div class="grid2"><button data-a="export">Descargar copia</button><label class="btn" for="impF" style="cursor:pointer">Restaurar copia</label></div><input id="impF" type="file" accept="application/json,.json" hidden>
     <button class="ghost danger" style="width:100%;margin-top:10px" data-a="reset">Borrar todos los datos</button></section>
-  <p class="small mute" style="text-align:center">Forja <b>versión ${BETA ? "36 · prueba" : "36"}</b> · datos de alimentos de Open Food Facts (ODbL)</p>`;
+  <p class="small mute" style="text-align:center">Forja <b>versión ${BETA ? "37 · prueba" : "37"}</b> · datos de alimentos de Open Food Facts (ODbL)</p>`;
 };
 function suggest() {
   const p = S.profile, w = num(p.weight), bmr = 10 * w + 6.25 * num(p.height) - 5 * num(p.age) + (p.sex === 'h' ? 5 : -161);
@@ -1152,6 +1155,18 @@ function importPlan(d) {
   const nr = (d.routines || []).length, np = (d.plans || []).length, nt = (d.exercises || []).filter(x => x.tech).length;
   return 'Cargado: ' + [nset && `${nset} ${nset === 1 ? 'ejercicio ajustado' : 'ejercicios ajustados'}`, nsw && `${nsw} ${nsw === 1 ? 'cambio de ejercicio' : 'cambios de ejercicio'}`, !nsw && !nset && nre && `nuevo orden en ${nre} ${nre === 1 ? 'rutina' : 'rutinas'}`, nt && !nr && !nset && !nsw && !nre && `técnica de ${nt} ${nt === 1 ? 'ejercicio' : 'ejercicios'}`, nr && `${nr} ${nr === 1 ? 'rutina' : 'rutinas'}`, np && `${np} ${np === 1 ? 'día' : 'días'} de dieta`].filter(Boolean).join(' y ');
 }
+// Unir entrenos y días de dieta de otra copia (la beta) sin tocar lo que ya hay
+function mergeFrom(d) {
+  const have = new Set(S.workouts.map(w => w.id)), times = new Set(S.workouts.map(w => w.date + '|' + w.start));
+  const add = (d.workouts || []).filter(w => w && w.id && !have.has(w.id) && !times.has(w.date + '|' + w.start));
+  S.workouts.push(...add); S.workouts.sort((a, b) => (a.start || 0) - (b.start || 0));
+  const empty = x => !x || (!Object.values(x.meals || {}).some(a => a && a.length) && !x.weight && !Object.values(x.garmin || {}).some(v => Array.isArray(v) ? v.length : v !== '' && v != null));
+  let nd = 0; for (const [k, day] of Object.entries(d.days || {})) { if (empty(S.days[k]) && !empty(day)) { S.days[k] = day; nd++; } }
+  for (const [id, f] of Object.entries(d.foods || {})) if (!S.foods[id]) S.foods[id] = f; // alimentos creados en la beta
+  for (const x of d.exercises || []) if (!S.exercises.some(e => e.id === x.id)) S.exercises.push(x);
+  save();
+  return add.length || nd ? `Añadido: ${add.length} ${add.length === 1 ? 'entreno' : 'entrenos'}${nd ? ` y ${nd} ${nd === 1 ? 'día' : 'días'} de dieta` : ''}` : 'No había nada nuevo que traer';
+}
 afterRenderHook('ajustes', () => {
   // Los dos botones aceptan los dos tipos de archivo: plan (se añade) o copia de seguridad (se restaura)
   const loadFile = async e => { const file = e.target.files[0]; e.target.value = ''; if (!file) return;
@@ -1161,6 +1176,9 @@ afterRenderHook('ajustes', () => {
       if (d && d.days && d.workouts) { const push = S.push || null; S = Object.assign(fresh(), d); S.push = push; save(); { const nw = S.workouts.length, nd = Object.keys(S.days).length; toast(`Copia restaurada: ${nw} ${nw === 1 ? 'entreno' : 'entrenos'} y ${nd} ${nd === 1 ? 'día' : 'días'}`); } location.hash = 'hoy'; render(); return; }
       toast('Ese archivo no es de Forja');
     } catch (err) { toast(err.message || 'No se pudo cargar el archivo'); } };
+  $('#mergeF')?.addEventListener('change', async e => { const file = e.target.files[0]; e.target.value = ''; if (!file) return;
+    let d; try { d = JSON.parse(await file.text()); } catch (err) { return toast('No se pudo leer el archivo'); }
+    if (!d || !d.workouts) return toast('Ese archivo no es una copia de Forja'); toast(mergeFrom(d)); render(); });
   $('#planF')?.addEventListener('change', loadFile);
   $('#impF')?.addEventListener('change', loadFile);
 });
@@ -1263,6 +1281,9 @@ const ACT = {
   rtDel: b => { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = '¿Seguro?'; return; } S.routines = S.routines.filter(x => x.id !== rtDraft.id); Object.keys(S.routineWeek).forEach(k => { if (S.routineWeek[k] === rtDraft.id) delete S.routineWeek[k]; }); save(); closeSheet(); render(); },
   delAct: b => { dayOf(cur, true).garmin.acts.splice(+b.dataset.i, 1); save(); render(); },
   applySug: () => { Object.assign(S.goals, suggest()); save(); render(); toast('Objetivos actualizados'); },
+  betaPull: () => { const raw = localStorage.getItem('forja.beta.v1');
+    if (!raw) return toast('Desde aquí no se ve Forja β (en iPhone cada app guarda sus datos aparte). Usa «Añadir desde una copia».');
+    try { toast(mergeFrom(JSON.parse(raw))); render(); } catch (e) { toast('No se pudo leer Forja β'); } },
   export: () => { const blob = new Blob([JSON.stringify(S)], { type: 'application/json' }), a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `forja-copia-${todayKey()}.json`; document.body.appendChild(a); a.click(); a.remove(); },
   reset: b => { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Toca otra vez: se borrará todo'; return; } S = fresh(); save(); render(); }
 };
