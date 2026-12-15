@@ -37,3 +37,14 @@ aunque la app esté cerrada. Solo guarda la suscripción push y la hora del avis
 - Publicar cambios: `cd push && npx wrangler deploy` (con un token de Cloudflare con permiso de Workers).
 - La clave privada VAPID está guardada como secreto `VAPID_PRIVATE_JWK` en Cloudflare (no está en el repositorio).
   La pública está en `push/wrangler.toml` y en `app.js` (`PUSH_KEY`): si se cambia, hay que cambiarla en los dos.
+
+## Figuras 3D (`fig3d.js`)
+
+Cuerpo anatómico 3D propio, modelado por código en `src/fig3d.js` (three.js). `fig3d.js` es el archivo ya empaquetado:
+
+```
+npm i three esbuild
+npx esbuild src/fig3d.js --bundle --minify --format=iife --outfile=fig3d.js
+```
+
+La versión de prueba se publica en `/beta/` y guarda sus datos aparte (`forja.beta.v1`, copia de los de la app normal la primera vez).

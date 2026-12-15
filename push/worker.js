@@ -2,6 +2,8 @@
 // La app pide "avísame a tal hora"; este servidor guarda la petición en un Durable Object
 // y, a esa hora, manda una notificación push (Web Push con VAPID, cifrada aes128gcm).
 // Solo guarda la suscripción push y la hora: nada de entrenos ni datos personales.
+// Recordatorios de racha (/remind): guarda además los nombres de rutina de cada día de la semana,
+// la racha y si ya entrenaste hoy, para avisar a las 10:00 y 17:00 los días que toca entrenar.
 
 const ORIGINS = ['https://borjacfx-debug.github.io'];
 const PUSH_HOSTS = /(^|\.)(push\.apple\.com|googleapis\.com|push\.services\.mozilla\.com|notify\.windows\.com)$/;
@@ -54,11 +56,11 @@ async function encrypt(sub, text) {
   const rs = new Uint8Array([0, 0, 16, 0]); // 4096
   return cat(salt, rs, new Uint8Array([asPub.length]), asPub, ct);
 }
-async function sendPush(sub, msg, env) {
+async function sendPush(sub, msg, env, topic = 'descanso') {
   const body = await encrypt(sub, JSON.stringify(msg));
   return fetch(sub.endpoint, { method: 'POST', body, headers: {
     authorization: await vapidAuth(sub.endpoint, env), 'content-encoding': 'aes128gcm', 'content-type': 'application/octet-stream',
-    ttl: '120', urgency: 'high', topic: 'descanso' } });
+    ttl: topic === 'descanso' ? '120' : '3600', urgency: 'high', topic } });
 }
 
 export class RestTimer {
@@ -80,14 +82,75 @@ export class RestTimer {
   }
 }
 
+// Fecha y hora locales de una zona horaria
+function localParts(ts, tz) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false, weekday: 'short' }).formatToParts(new Date(ts)).map(x => [x.type, x.value]));
+  return { date: `${p.year}-${p.month}-${p.day}`, h: +p.hour % 24, m: +p.minute, dow: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(p.weekday) };
+}
+const addDay = (k, n) => { const d = new Date(k + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const dowOf = k => new Date(k + 'T12:00:00Z').getUTCDay();
+// Próxima hora de aviso (en hora local de tz), en milisegundos UTC
+function nextAt(now, tz, hours) {
+  for (let step = 0; step < 50; step++) { // busca a saltos de hora en punto
+    const t = Math.floor(now / 3600e3) * 3600e3 + (step + 1) * 3600e3, lp = localParts(t, tz);
+    if (lp.m === 0 && hours.includes(lp.h)) return t;
+    if (lp.m !== 0) { const t2 = t - lp.m * 60e3; if (t2 > now && hours.includes(localParts(t2, tz).h)) return t2; }
+  }
+  return now + 24 * 3600e3;
+}
+export class Reminder {
+  constructor(state, env) { this.state = state; this.env = env; }
+  async fetch(req) {
+    const d = await req.json();
+    if (!d.on) { await this.state.storage.deleteAll(); await this.state.storage.deleteAlarm(); return new Response('off'); }
+    const cfg = { sub: d.sub, plan: d.plan, streak: d.streak, asOf: d.asOf, todayDone: d.todayDone, hours: d.hours, tz: d.tz };
+    await this.state.storage.put('cfg', cfg);
+    await this.state.storage.setAlarm(nextAt(Date.now(), cfg.tz, cfg.hours));
+    return new Response('ok');
+  }
+  async alarm() {
+    const c = await this.state.storage.get('cfg'); if (!c) return;
+    const now = Date.now(), lp = localParts(now + 60e3, c.tz), today = lp.date;
+    await this.state.storage.setAlarm(nextAt(now + 60e3, c.tz, c.hours));
+    const name = c.plan[lp.dow] || '';
+    if (!name) return; // día de descanso: no molesta
+    // Racha a hoy: si desde la última vez que se abrió la app se saltó un día de entreno, se ha perdido
+    let streak = c.streak, done = false;
+    if (c.asOf === today) done = !!c.todayDone;
+    else if (c.asOf < today) {
+      for (let k = c.asOf; k < today; k = addDay(k, 1)) {
+        const planned = !!c.plan[dowOf(k)], ok = k === c.asOf ? (c.todayDone || !planned) : !planned;
+        if (!ok) { streak = 0; break; }
+        if (!(k === c.asOf && c.todayDone)) streak++;
+      }
+    }
+    if (done) return; // ya entrenaste hoy
+    const msg = lp.h < 14
+      ? { title: streak ? `🔥 Racha de ${streak} ${streak === 1 ? 'día' : 'días'}` : '🔥 Empieza hoy tu racha', body: `Hoy toca ${name}. ¡A por ello!` }
+      : { title: '⏳ Aún no has entrenado hoy', body: streak ? `Toca ${name}. ¡No pierdas tu racha de ${streak} ${streak === 1 ? 'día' : 'días'}!` : `Toca ${name}. ¡Empieza tu racha hoy!` };
+    const r = await sendPush(c.sub, msg, this.env, 'racha');
+    if (r.status === 404 || r.status === 410) { await this.state.storage.deleteAll(); await this.state.storage.deleteAlarm(); } // suscripción caducada
+  }
+}
+
 export default {
   async fetch(req, env) {
     const h = cors(req, env), url = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { headers: h });
     if (req.method === 'GET' && url.pathname === '/') return new Response('Forja avisos OK', { headers: h });
-    if (req.method !== 'POST' || !['/schedule', '/cancel', '/status'].includes(url.pathname)) return new Response('no', { status: 404, headers: h });
+    if (req.method !== 'POST' || !['/schedule', '/cancel', '/status', '/remind'].includes(url.pathname)) return new Response('no', { status: 404, headers: h });
     let d; try { d = await req.json(); } catch (e) { return new Response('json', { status: 400, headers: h }); }
     if (!validSub(d.sub || {}, env)) return new Response('sub', { status: 400, headers: h });
+    if (url.pathname === '/remind') {
+      const rs = env.REMIND.get(env.REMIND.idFromName(d.sub.endpoint));
+      if (!d.on) { await rs.fetch('https://do/', { method: 'POST', body: JSON.stringify({ on: false }) }); return new Response('ok', { headers: h }); }
+      let tz = 'Europe/Madrid'; try { new Intl.DateTimeFormat('en', { timeZone: d.tz }); tz = String(d.tz); } catch (e) {}
+      const plan = {}; for (let i = 0; i < 7; i++) plan[i] = String(d.plan?.[i] || '').slice(0, 40);
+      const hours = (Array.isArray(d.hours) ? d.hours : [10, 17]).map(Number).filter(x => x >= 0 && x < 24).slice(0, 4);
+      const asOf = /^\d{4}-\d{2}-\d{2}$/.test(d.asOf) ? d.asOf : localParts(Date.now(), tz).date;
+      await rs.fetch('https://do/', { method: 'POST', body: JSON.stringify({ on: true, sub: d.sub, plan, streak: Math.max(0, Math.min(9999, Number(d.streak) || 0)), asOf, todayDone: !!d.todayDone, hours, tz }) });
+      return new Response('ok', { headers: h });
+    }
     const stub = env.TIMER.get(env.TIMER.idFromName(d.sub.endpoint));
     if (url.pathname === '/status') return new Response(await (await stub.fetch('https://do/', { method: 'POST', body: JSON.stringify({ op: 'status' }) })).text(), { headers: { ...h, 'content-type': 'application/json' } });
     if (url.pathname === '/cancel') { await stub.fetch('https://do/', { method: 'POST', body: JSON.stringify({ op: 'cancel' }) }); return new Response('ok', { headers: h }); }

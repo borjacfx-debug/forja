@@ -14,3 +14,11 @@ class_name = "RestTimer"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["RestTimer"]
+
+[[durable_objects.bindings]]
+name = "REMIND"
+class_name = "Reminder"
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Reminder"]

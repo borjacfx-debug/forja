@@ -1,7 +1,10 @@
 {
 'use strict';
 /* ===================== Estado ===================== */
-const KEY = 'forja.v1';
+const BETA = /\/beta\//.test(location.pathname);
+const KEY = BETA ? 'forja.beta.v1' : 'forja.v1';
+// La versión de prueba trabaja sobre una COPIA de tus datos: nunca escribe en los de la app normal
+if (BETA && !localStorage.getItem(KEY) && localStorage.getItem('forja.v1')) { try { const d = JSON.parse(localStorage.getItem('forja.v1')); delete d.push; delete d.remind; localStorage.setItem(KEY, JSON.stringify(d)); } catch (e) {} }
 const SEED = window.FORJA_SEED;
 const MEALS = [['desayuno','Desayuno'],['comida','Comida'],['merienda','Merienda'],['cena','Cena'],['snacks','Snacks']];
 const DOW = ['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado'];
@@ -94,7 +97,13 @@ function render() {
   document.querySelectorAll('#tabs a').forEach(a => a.classList.toggle('on', a.dataset.v === v));
   $('#view').innerHTML = VIEWS[v]();
   afterRender.forEach(f => f()); afterRender.length = 0;
+  if (v + cur !== lastView) { lastView = v + cur; const m = $('#view'); m.classList.remove('enter'); void m.offsetWidth; m.classList.add('enter'); countUp(m); }
 }
+let lastView = '';
+// Los números grandes suben de 0 a su valor al entrar en la pantalla
+function countUp(root) { if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  root.querySelectorAll('[data-count]').forEach(el => { const to = +el.dataset.count, t0 = performance.now(); if (!(to > 0)) return;
+    const f = t => { const k = Math.min(1, (t - t0) / 700); el.textContent = Math.round(to * (1 - Math.pow(1 - k, 3))); if (k < 1) requestAnimationFrame(f); }; requestAnimationFrame(f); }); }
 const afterRender = [];
 window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });
 
@@ -114,7 +123,7 @@ VIEWS.hoy = () => {
   const w0 = addDays(cur, -dateOf(cur).getDay() + 1 - (dateOf(cur).getDay() === 0 ? 7 : 0));
   const week = [...Array(7)].map((_, i) => { const k = addDays(w0, i), d = dateOf(k), r = routineFor(k), wk = workoutsOn(k).length;
     return `<div class="${k === todayKey() ? 'today' : ''}"><b>${DOW_S[d.getDay()]}</b>${wk ? '<span style="color:var(--ok)">✓</span>' : r ? esc(r.name.slice(0, 6)) : '·'}</div>`; }).join('');
-  return `
+  return `${cur === todayKey() ? streakCard() : ''}
   <section class="card">
     <div class="hero">
       <div class="ring">${ring(B.e.kcal / B.target, over)}<div class="mid"><span class="big">${r0(Math.abs(B.left))}</span><span class="mute small">${over ? 'kcal de más' : 'kcal restantes'}</span></div></div>
@@ -134,7 +143,7 @@ VIEWS.hoy = () => {
   <h2>Entreno de ${cur === todayKey() ? 'hoy' : esc(fmtDate(cur).toLowerCase())}</h2>
   <section class="card">
     ${done.length ? done.map(w => `<div class="row"><span class="tag" style="background:var(--ok);color:#fff">Hecho</span><div class="grow"><b>${esc(w.name)}</b><div class="mute small">${fmtDur(w.end - w.start)} · ${r0(volOf(w))} kg de volumen</div></div><button class="sm" data-a="showWk" data-id="${w.id}">Ver</button></div>`).join('')
-      : rt ? `<div class="row"><div class="grow"><b>${esc(rt.name)}</b><div class="mute small">${rt.items.length} ejercicios · ${rt.items.reduce((a, x) => a + num(x.sets), 0)} series</div></div><button class="pri" data-a="startWk" data-id="${rt.id}">Empezar</button></div>`
+      : rt ? `<div class="row"><div class="grow"><b>${esc(rt.name)}</b><div class="mute small">${rt.items.length} ejercicios · ${rt.items.reduce((a, x) => a + num(x.sets), 0)} series</div></div><button class="pri" data-a="startWk" data-id="${rt.id}">Empezar</button></div><div class="thumbs">${rt.items.slice(0, 8).map(i => exThumb(i.exId)).join('')}</div>`
       : `<div class="row"><div class="grow mute">Descanso según tu plan semanal.</div><button class="sm" data-a="go" data-h="entreno">Entrenar igual</button></div>`}
     <div class="week" style="margin-top:12px">${week}</div>
   </section>
@@ -151,6 +160,27 @@ VIEWS.hoy = () => {
     <div><div class="mute small">Pasos</div><div class="big" style="font-size:26px">${B.b.steps ? B.b.steps.toLocaleString('es') : '—'}</div></div>
   </div>${B.b.resting ? `<p class="small mute" style="margin:10px 0 0">Balance real del día: comes ${r0(B.e.kcal)} − gastas ${r0(B.b.active + B.b.resting)} = <b style="color:var(--ink)">${r0(B.e.kcal - B.b.active - B.b.resting)} kcal</b></p>` : ''}</section>`;
 };
+/* Racha: días seguidos cumpliendo el plan (entrenas los días que tocan; los de descanso no la rompen) */
+function streakInfo() {
+  const t = todayKey(), done = new Set(S.workouts.map(w => w.date)); if (S.active) done.add(S.active.date || t);
+  const first = [...done].sort()[0]; if (!first) return { n: 0, best: 0, today: false, due: !!routineFor(t), first: null };
+  const okDay = k => done.has(k) || !routineFor(k), today = done.has(t);
+  let n = today ? 1 : 0, k = addDays(t, -1);
+  while (k >= first && okDay(k)) { n++; k = addDays(k, -1); }
+  let best = 0, c = 0; for (let d = first; d < t; d = addDays(d, 1)) { if (okDay(d)) best = Math.max(best, ++c); else c = 0; }
+  return { n, best: Math.max(best, n), today, due: !!routineFor(t) && !today, first };
+}
+const FLAME = `<svg class="flame" viewBox="0 0 64 80" aria-hidden="true"><defs><linearGradient id="fg1" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ff3d00"/><stop offset=".6" stop-color="#ff8a1f"/><stop offset="1" stop-color="#ffd166"/></linearGradient><linearGradient id="fg2" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ffb000"/><stop offset="1" stop-color="#fff3c4"/></linearGradient></defs>
+  <path class="f1" fill="url(#fg1)" d="M32 78C14 78 4 66 4 51c0-13 8-21 13-30 2 7 6 11 10 13C26 20 31 9 40 2c-1 12 6 19 12 27 5 7 8 13 8 22 0 15-11 27-28 27z"/>
+  <path class="f2" fill="url(#fg2)" d="M32 76c-9 0-15-6-15-14 0-8 6-12 9-18 1 4 3 6 6 7 0-6 3-11 7-14 0 7 3 11 6 15 2 3 3 6 3 10 0 8-7 14-16 14z"/></svg>`;
+function streakCard() {
+  const st = streakInfo(), t = todayKey(), mon = monOf(t), rt = routineFor(t);
+  const dots = [...Array(7)].map((_, i) => { const k = addDays(mon, i), d = dateOf(k), wk = workoutsOn(k).length || (S.active && k === t), plan = routineFor(k);
+    const cls = wk ? 'ok' : k > t ? (plan ? 'next' : 'rest') : k === t ? (plan ? 'due' : 'rest') : plan ? 'miss' : 'rest';
+    return `<div class="sd ${cls}${k === t ? ' now' : ''}"><i>${wk ? '✓' : cls === 'miss' ? '✕' : cls === 'rest' ? '·' : ''}</i><span>${DOW_S[d.getDay()]}</span></div>`; }).join('');
+  const msg = st.today ? '¡Hoy cumplido! Mañana más 💪' : st.due ? `Hoy toca <b>${esc(rt.name)}</b>: entrena para no perderla` : 'Hoy toca descanso: la racha sigue';
+  return `<section class="card streak${st.due ? ' due' : ''}"><div class="row">${FLAME}<div class="grow"><div><b class="big num" data-count="${st.n}">${st.n}</b> <b>${st.n === 1 ? 'día' : 'días'} de racha</b></div><div class="small mute">${msg}</div>${st.best > st.n ? `<div class="small mute">Tu mejor racha: ${st.best} días</div>` : ''}</div></div><div class="sdots">${dots}</div></section>`;
+}
 const volOf = w => w.items.reduce((a, it) => a + it.sets.filter(s => s.done && !s.wu).reduce((b, s) => b + num(s.w) * num(s.r), 0), 0);
 
 /* ===================== Vista: Dieta ===================== */
@@ -428,6 +458,7 @@ VIEWS.entreno = () => {
   <button class="pri" style="width:100%" data-a="startWk" data-id="">Entreno vacío</button>
   <h2>Mis rutinas</h2>
   ${S.routines.map(r => `<section class="card"><div class="row"><div class="grow"><h3>${esc(r.name)}</h3><div class="mute small">${r.items.map(i => esc(exOf(i.exId).name)).join(' · ')}</div></div></div>
+    <div class="thumbs">${r.items.slice(0, 8).map(i => exThumb(i.exId)).join('')}</div>
     <div class="row" style="margin-top:10px"><button class="sm" data-a="editRt" data-id="${r.id}">Editar</button><span class="grow"></span><button class="pri sm" data-a="startWk" data-id="${r.id}">Empezar</button></div></section>`).join('')}
   <button style="width:100%" data-a="editRt" data-id="">+ Nueva rutina</button>
   <h2>Plan semanal</h2>
@@ -512,10 +543,14 @@ function workoutView() {
   const A = S.active;
   const sets = A.items.reduce((a, i) => a + i.sets.filter(s => s.done && !s.wu).length, 0);
   afterRender.push(tickClock);
-  return `<div class="wkhead"><div class="row"><div class="grow"><h3>${esc(A.name)}</h3><div class="mute small"><span id="clock" class="num">0:00</span> · ${sets} ${sets === 1 ? 'serie' : 'series'} · ${r0(volOf(A))} kg</div></div><button class="pri" data-a="finishWk">Terminar</button></div></div>
+  const total = A.items.reduce((a, i) => a + i.sets.filter(s => !s.wu).length, 0), hl = muscleLevels(A.items);
+  return `<div class="wkhead"><div class="row"><div class="grow"><h3>${esc(A.name)}</h3></div><button class="pri" data-a="finishWk">Terminar</button></div>
+    <div class="wkstats"><div><span>Duración</span><b id="clock" class="num">0:00</b></div><div><span>Volumen</span><b class="num">${r0(volOf(A)).toLocaleString('es')} kg</b></div><div><span>Series</span><b class="num">${sets}<small>/${total}</small></b></div>
+      <button class="minimap" data-a="muscMap" aria-label="Músculos trabajados"><canvas class="fx3" data-k="map" data-view="front" data-hl='${JSON.stringify(hl)}'></canvas><canvas class="fx3" data-k="map" data-view="back" data-hl='${JSON.stringify(hl)}'></canvas></button></div>
+    <div class="wkbar"><i style="width:${total ? Math.round(sets / total * 100) : 0}%"></i></div></div>
   ${S.showProg === false ? '' : PROG_HTML}
   ${A.note ? `<details class="card small"><summary style="cursor:pointer"><b>Notas de la sesión</b></summary><p style="margin:6px 0 0;white-space:pre-line">${esc(A.note)}</p></details>` : ''}
-  ${A.items.map((it, e) => { const prev = lastSetsOf(it.exId, A.id); return `<section class="card ex"><div class="row"><div class="grow"><h3>${esc(exOf(it.exId).name)}</h3><div class="mute small">${it.reps ? 'Objetivo ' + esc(it.reps) + ' reps · ' : ''}${it.rir ? 'RIR ' + esc(it.rir) + ' · ' : ''}descanso ${restTxt(it.rest || 90)}</div>${progHint(it, prev)}</div><button class="ghost icon" data-a="exMenu" data-e="${e}" aria-label="Opciones">⋯</button></div>
+  ${A.items.map((it, e) => { const prev = lastSetsOf(it.exId, A.id); return `<section class="card ex"><div class="row">${exThumb(it.exId)}<div class="grow"><h3 data-a="exInfo" data-id="${it.exId}">${esc(exOf(it.exId).name)}</h3><div class="mute small">${it.reps ? 'Objetivo ' + esc(it.reps) + ' reps · ' : ''}${it.rir ? 'RIR ' + esc(it.rir) + ' · ' : ''}descanso ${restTxt(it.rest || 90)}</div>${progHint(it, prev)}</div><button class="ghost icon" data-a="exMenu" data-e="${e}" aria-label="Opciones">⋯</button></div>
     ${it.tech ? `<details class="small" style="margin-top:4px"><summary style="cursor:pointer;color:var(--mute)">Técnica</summary><p style="margin:6px 0 0">${esc(it.tech)}</p></details>` : ''}
     ${(n => n ? `<p class="small mute" style="margin:6px 0 0">${n === 1 ? 'C1 es de aproximación: no cuenta' : [...Array(n)].map((_, j) => 'C' + (j + 1)).join(', ').replace(/, (C\d)$/, ' y $1') + ' son de aproximación: no cuentan'} como series.</p>` : '')(it.sets.filter(x => x.wu).length)}
     <table class="sets"><thead><tr><th>Serie</th><th>Anterior</th><th>kg</th><th>Reps</th><th></th></tr></thead><tbody>
@@ -553,7 +588,7 @@ async function pushEnable() {
     if (await Notification.requestPermission() !== 'granted') return toast('Sin permiso: actívalo en Ajustes del iPhone → Notificaciones → Forja');
     const reg = await navigator.serviceWorker.ready, key = Uint8Array.from(atob(PUSH_KEY.replace(/-/g, '+').replace(/_/g, '/') + '='), c => c.charCodeAt(0));
     const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
-    S.push = sub.toJSON(); save(); render(); toast('Avisos activados');
+    S.push = sub.toJSON(); save(); render(); remindSync(true); toast('Avisos activados');
   } catch (e) { toast('No se pudieron activar los avisos'); }
 }
 // La suscripción es de ESTE móvil/instalación: si ya no existe (p. ej. reinstalaste la app y restauraste copia), se quita
@@ -562,15 +597,25 @@ async function pushCheck() {
   try { if (!pushOk() || Notification.permission !== 'granted') throw 0;
     const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription(); if (!sub) throw 0;
     if (sub.endpoint !== S.push.endpoint) { S.push = sub.toJSON(); save(); }
+    return true;
   } catch (e) { S.push = null; save(); if (viewName() === 'ajustes') render(); toast('Vuelve a activar los avisos del descanso (Ajustes)'); }
 }
-async function pushDisable() { pushCancel(); try { const reg = await navigator.serviceWorker.ready; (await reg.pushManager.getSubscription())?.unsubscribe(); } catch (e) {} S.push = null; save(); render(); }
+async function pushDisable() { pushCancel(); await pushCall('/remind', { on: false }); try { const reg = await navigator.serviceWorker.ready; (await reg.pushManager.getSubscription())?.unsubscribe(); } catch (e) {} S.push = null; save(); render(); }
+// Recordatorios diarios a las 10:00 y 17:00: el servidor solo conoce tu plan semanal (nombres de rutina), la racha y si ya entrenaste hoy
+let remT = null;
+function remindSync(now) { clearTimeout(remT); remT = setTimeout(() => {
+  if (!S.push) return; const on = S.remind !== false;
+  const st = streakInfo(), plan = {}; for (let d = 0; d < 7; d++) { const r = S.routines.find(x => x.id === S.routineWeek[d]); plan[d] = r ? r.name.slice(0, 40) : ''; }
+  pushCall('/remind', on ? { on: true, plan, streak: st.n, asOf: todayKey(), todayDone: st.today, hours: [10, 17], tz: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Madrid' } : { on: false }); }, now ? 0 : 1500); }
 function pushCard() {
   const on = !!S.push;
   return `<section class="card"><h3>Aviso al acabar el descanso</h3>
     <p class="small mute">Te llega una notificación (suena y vibra como cualquier otra) aunque tengas la app cerrada o el móvil bloqueado.${!on && !standalone() ? ' <b>Abre Forja desde el icono de la pantalla de inicio para activarlo.</b>' : ''}</p>
     ${on ? `<p class="small" style="color:var(--ok);font-weight:600">✓ Activados en este móvil</p><div class="grid2"><button data-a="pushTest">Probar (10 s)</button><button data-a="pushOff">Desactivar</button></div><p class="small mute" id="pushMsg"></p>`
       : `<button class="pri" style="width:100%" data-a="pushOn">Activar avisos</button>`}
+    <h3 style="margin-top:16px">🔥 Recordatorios para no perder la racha</h3>
+    <p class="small mute" style="margin:4px 0 8px">Los días que toca entrenar: a las <b>10:00</b> («Hoy toca Torso A») y a las <b>17:00</b> si aún no has entrenado. Los días de descanso y cuando ya has entrenado, no molesta.</p>
+    ${on ? `<label class="f">Recordatorios<select data-i="remind"><option value="1" ${S.remind !== false ? 'selected' : ''}>Activados (10:00 y 17:00)</option><option value="0" ${S.remind === false ? 'selected' : ''}>Desactivados</option></select></label>` : '<p class="small mute">Activa primero los avisos de arriba.</p>'}
     <label class="f">Pitido final con el móvil en silencio<select data-i="loudRest"><option value="0" ${!S.loudRest ? 'selected' : ''}>No (respeta el silencio)</option><option value="1" ${S.loudRest ? 'selected' : ''}>Sí, que suene igual</option></select></label>
     <p class="small mute" style="margin:4px 0 0">Si lo activas, puede que tu música (Spotify…) se pause al sonar el pitido. Pruébalo y elige.</p>
     <button style="width:100%;margin-top:8px" data-a="beepTest">🔊 Probar pitido</button></section>`;
@@ -863,6 +908,50 @@ function exHistSheet(id) {
     <span class="nowrap small" style="font-weight:600;color:${CMP_COL[r.c.c]}">${r.c.c === 'new' ? '' : r.c.t}</span></li>`).join('')}</ul>` : '<p class="empty">Sin datos todavía.</p>');
 }
 
+/* ===================== Figuras 3D: ficha del ejercicio y mapa de músculos ===================== */
+const exThumb = id => { const x = exOf(id); return `<button class="exthumb" data-a="exInfo" data-id="${esc(id)}" aria-label="Ver ${esc(x.name)}"><img class="fx3i" alt="" data-n="${esc(x.name)}" data-mu="${esc(x.muscle)}"></button>`; };
+const musOf = id => { const x = exOf(id); return window.Forja3D ? window.Forja3D.muscles(x.name, x.muscle) : { m: [], s: [] }; };
+const MLABEL = () => window.Forja3D?.LABEL || {};
+// Series por músculo (principal = 1, secundario = ½)
+function muscleSets(items, doneOnly) { const c = {};
+  items.forEach(it => { const n = it.sets.filter(s => !s.wu && (!doneOnly || s.done)).length, mm = musOf(it.exId); if (!n) return;
+    mm.m.forEach(g => c[g] = (c[g] || 0) + n); mm.s.forEach(g => c[g] = (c[g] || 0) + n / 2); }); return c; }
+// Color del mapa: claro = toca hoy; cuanto más intenso, más series hechas
+function muscleLevels(items) { const plan = muscleSets(items), done = muscleSets(items, true), o = {};
+  for (const g in plan) o[g] = done[g] ? Math.min(4, 1 + Math.ceil(done[g] / 2)) : 1; return o; }
+function muscleMapSheet() {
+  const A = S.active; if (!A) return; const plan = muscleSets(A.items), done = muscleSets(A.items, true), L = MLABEL(), hl = JSON.stringify(muscleLevels(A.items));
+  const rows = Object.keys(plan).sort((a, b) => plan[b] - plan[a]);
+  sheet('Músculos de este entreno', `<div class="bigmap"><canvas class="fx3" data-k="map" data-view="front" data-hl='${hl}'></canvas><canvas class="fx3" data-k="map" data-view="back" data-hl='${hl}'></canvas></div>
+    <p class="small mute" style="text-align:center;margin:4px 0 10px">Más intenso = más series hechas. Principal cuenta 1 serie; secundario, ½.</p>
+    <ul class="list">${rows.map(g => `<li><div class="t"><b>${esc(L[g] || g)}</b></div><span class="num">${kgTxt(done[g] || 0)} <span class="mute">/ ${kgTxt(plan[g])} series</span></span></li>`).join('') || '<li class="empty">Sin ejercicios.</li>'}</ul>`);
+}
+function exInfoSheet(id) {
+  const x = exOf(id), mm = musOf(id), L = MLABEL();
+  const it = S.active?.items.find(i => i.exId === id) || S.routines.flatMap(r => r.items).find(i => i.exId === id && i.tech);
+  const tech = it?.tech || x.tech || '';
+  const ses = S.workouts.filter(w => w.items.some(i => i.exId === id && effOf(i).length)).sort((a, b) => b.start - a.start);
+  const all = ses.flatMap(w => w.items.filter(i => i.exId === id).flatMap(effOf));
+  const rec = all.length ? { w: bestOf(all), rm: all.reduce((a, s) => Math.max(a, e1rm(num(s.w), num(s.r))), 0), vol: all.reduce((a, s) => Math.max(a, num(s.w) * num(s.r)), 0), reps: all.reduce((a, s) => Math.max(a, num(s.r)), 0) } : null;
+  const pts = ses.slice(0, 12).reverse().map(w => ({ d: w.date, w: num(bestOf(w.items.filter(i => i.exId === id).flatMap(effOf)).w) }));
+  const chart = pts.length > 1 ? (() => { const W = 320, H = 120, lo = Math.min(...pts.map(p => p.w)), hi = Math.max(...pts.map(p => p.w)), sp = hi - lo || 1;
+    const P = pts.map((p, i) => [12 + i * (W - 24) / (pts.length - 1), H - 16 - (p.w - lo) / sp * (H - 36)]);
+    return `<svg class="exchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Mejor peso por sesión"><polyline points="${P.map(p => p.join(',')).join(' ')}" fill="none" stroke="var(--fire)" stroke-width="2.5" stroke-linejoin="round"/>${P.map((p, i) => `<circle cx="${p[0]}" cy="${p[1]}" r="3.5" fill="var(--fire)"><title>${fmtDate(pts[i].d)}: ${kgTxt(pts[i].w)} kg</title></circle>`).join('')}
+      <text x="4" y="12" class="lbl">${kgTxt(hi)} kg</text><text x="4" y="${H - 2}" class="lbl">${kgTxt(lo)} kg · ${fmtDate(pts[0].d)} → ${fmtDate(pts.at(-1).d)}</text></svg>`; })() : '<p class="small mute">La gráfica aparece cuando lo hayas hecho al menos 2 veces.</p>';
+  const lab = a => a.map(g => esc(L[g] || g)).join(', ') || '—';
+  const tabs = {
+    res: `<canvas class="fx3 bigfig" data-n="${esc(x.name)}" data-mu="${esc(x.muscle)}"></canvas>
+      <p style="margin:10px 0 2px"><b>Principal:</b> ${lab(mm.m)}</p><p class="mute" style="margin:0 0 12px"><b>Secundario:</b> ${lab(mm.s)}</p>
+      <h3>Mejor peso por sesión</h3>${chart}
+      <h3 style="margin-top:14px">Récords</h3>${rec ? `<div class="recs"><div><span>Mayor peso</span><b>${kgTxt(rec.w.w)} kg × ${rec.w.r}</b></div><div><span>1RM estimado</span><b>${kgTxt(rec.rm)} kg</b></div><div><span>Mejor serie (kg × reps)</span><b>${r0(rec.vol)} kg</b></div><div><span>Más reps</span><b>${rec.reps}</b></div></div>` : '<p class="small mute">Aún no hay series registradas.</p>'}`,
+    his: ses.length ? `<ul class="list">${ses.slice(0, 30).map(w => `<li><div class="t"><b>${esc(w.name)} · ${esc(fmtDate(w.date))}</b><span>${setsTxt(w.items.filter(i => i.exId === id).flatMap(effOf))}</span></div></li>`).join('')}</ul><button style="width:100%;margin-top:8px" data-a="exHist" data-id="${esc(id)}">Ver semana a semana</button>` : '<p class="empty">Todavía no lo has hecho.</p>',
+    tec: `<canvas class="fx3 bigfig" data-n="${esc(x.name)}" data-mu="${esc(x.muscle)}"></canvas>${tech ? `<p style="white-space:pre-line;margin:12px 0 0">${esc(tech)}</p>` : '<p class="small mute">No hay técnica apuntada para este ejercicio.</p>'}`,
+  };
+  sheet(x.name, `<div class="seg tabs3" role="tablist">${[['res', 'Resumen'], ['his', 'Historial'], ['tec', 'Indicaciones']].map(([k, n], i) => `<button role="tab" data-t="${k}" class="${i ? '' : 'on'}">${n}</button>`).join('')}</div><div class="tabbody">${tabs.res}</div>`, b => {
+    b.querySelectorAll('[data-t]').forEach(t => t.addEventListener('click', () => { b.querySelectorAll('[data-t]').forEach(u => u.classList.toggle('on', u === t)); $('.tabbody', b).innerHTML = tabs[t.dataset.t]; }));
+  });
+}
+
 VIEWS.progreso = () => {
   const days = [...Array(14)].map((_, i) => addDays(todayKey(), i - 13));
   const last7 = days.slice(7);
@@ -993,7 +1082,7 @@ VIEWS.ajustes = () => {
   <section class="card"><h3>Copia de seguridad</h3><p class="small mute">Tus datos se guardan solo en este móvil. Descarga una copia de vez en cuando.</p>
     <div class="grid2"><button data-a="export">Descargar copia</button><label class="btn" for="impF" style="cursor:pointer">Restaurar copia</label></div><input id="impF" type="file" accept="application/json,.json" hidden>
     <button class="ghost danger" style="width:100%;margin-top:10px" data-a="reset">Borrar todos los datos</button></section>
-  <p class="small mute" style="text-align:center">Forja <b>versión 32</b> · datos de alimentos de Open Food Facts (ODbL)</p>`;
+  <p class="small mute" style="text-align:center">Forja <b>versión ${BETA ? "33 · prueba" : "33"}</b> · datos de alimentos de Open Food Facts (ODbL)</p>`;
 };
 function suggest() {
   const p = S.profile, w = num(p.weight), bmr = 10 * w + 6.25 * num(p.height) - 5 * num(p.age) + (p.sex === 'h' ? 5 : -161);
@@ -1103,7 +1192,7 @@ const ACT = {
   doneSet: b => { const it = S.active.items[+b.dataset.e], k = +b.dataset.s, s = it.sets[k], prevAll = lastSetsOf(it.exId, S.active.id), I = setInfo(it, k, prevAll);
     const before = s.wu ? null : it.sets.slice(0, k).filter(x => !x.wu).pop(), hasPrev = !s.wu && !!prevAll[k - it.sets.filter(x => x.wu).length];
     if (!s.done) { if (s.w === '') s.w = I.wPh || (before ? before.w : ''); if (s.r === '' && !hasPrev && before) s.r = before.r; if (s.r === '') s.r = I.rPh; if (s.w === '') s.w = '0'; }
-    audioUnlock(); s.done = !s.done; save(); render(); nextTxt = s.done ? nextUp(+b.dataset.e) : ''; if (s.done) startRest(s.wu ? wuRest(it, k) : (it.rest || 90)); },
+    audioUnlock(); s.done = !s.done; save(); render(); if (s.done) $(`[data-a=doneSet][data-e="${b.dataset.e}"][data-s="${k}"]`)?.closest('tr')?.classList.add('justdone'); nextTxt = s.done ? nextUp(+b.dataset.e) : ''; if (s.done) startRest(s.wu ? wuRest(it, k) : (it.rest || 90)); },
   addSet: b => { const it = S.active.items[+b.dataset.e], l = it.sets.filter(x => !x.wu).pop(); it.sets.push({ w: l ? l.w : '', r: l ? l.r : '', done: false }); save(); render(); },
   delSet: b => { const st = S.active.items[+b.dataset.e].sets; if (st.filter(x => !x.wu).length > 1) st.pop(); save(); render(); },
   exMenu: b => { const e = +b.dataset.e; sheet(exOf(S.active.items[e].exId).name, `<div class="grid2"><button data-a="exMv" data-e="${e}" data-d="-1">↑ Subir</button><button data-a="exMv" data-e="${e}" data-d="1">↓ Bajar</button></div><button class="danger" style="width:100%;margin-top:10px" data-a="exDel" data-e="${e}">Quitar ejercicio</button>`); },
@@ -1113,7 +1202,7 @@ const ACT = {
   exPick: b => exPickCb && exPickCb(b.dataset.id),
   finishWk: () => { const A = S.active; A.items.forEach(i => i.sets = i.sets.filter(s => s.done)); A.items = A.items.filter(i => i.sets.length);
     if (!A.items.length) return toast('Marca al menos una serie con ✓');
-    A.end = Date.now(); delete A.restEnd; S.workouts.push(A); S.active = null; stopRest(); save(); toast('¡Entreno guardado!'); location.hash = 'entreno'; render(); },
+    A.end = Date.now(); delete A.restEnd; S.workouts.push(A); S.active = null; stopRest(); save(); remindSync(true); toast('¡Entreno guardado!'); location.hash = 'entreno'; render(); },
   discardWk: b => { if (b.dataset.sure) { S.active = null; stopRest(); save(); render(); } else { b.dataset.sure = 1; b.textContent = 'Toca otra vez para descartar'; } },
   restAdd: () => { audioUnlock(); if (rest) { rest.end += 15000; S.active && (S.active.restEnd = rest.end, save()); restTick(); rest && pushSchedule(); } },
   restSub: () => { audioUnlock(); if (rest) { rest.end -= 15000; S.active && (S.active.restEnd = rest.end, save()); restTick(); rest ? pushSchedule() : pushCancel(); } },
@@ -1132,6 +1221,8 @@ const ACT = {
   showWk: b => showWorkout(b.dataset.id),
   wkNav: b => { wkOff = Math.min(0, wkOff + +b.dataset.d); render(); },
   exHist: b => exHistSheet(b.dataset.id),
+  exInfo: b => exInfoSheet(b.dataset.id),
+  muscMap: () => muscleMapSheet(),
   delWk: b => { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Toca otra vez para borrar'; return; } S.workouts = S.workouts.filter(w => w.id !== b.dataset.id); save(); closeSheet(); render(); },
   hevyRoutines: () => {
     const hw = S.workouts.filter(w => w.hevy), counts = {}; hw.forEach(w => counts[w.name] = (counts[w.name] || 0) + 1);
@@ -1164,7 +1255,8 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-a]')
 document.addEventListener('change', e => {
   const t = e.target, i = t.dataset.i; if (!i) return;
   if (i === 'planWeek') { if (t.value) S.planWeek[t.dataset.d] = t.value; else delete S.planWeek[t.dataset.d]; }
-  else if (i === 'rtWeek') { if (t.value) S.routineWeek[t.dataset.d] = t.value; else delete S.routineWeek[t.dataset.d]; }
+  else if (i === 'remind') { S.remind = t.value === '1'; save(); remindSync(true); toast(S.remind ? 'Recordatorios activados: 10:00 y 17:00' : 'Recordatorios desactivados'); return; }
+  else if (i === 'rtWeek') { remindSync(); if (t.value) S.routineWeek[t.dataset.d] = t.value; else delete S.routineWeek[t.dataset.d]; }
   else if (i === 'prof') { S.profile[t.dataset.k] = t.type === 'number' ? num(t.value) : t.value; save(); return render(); }
   else if (i === 'store') { S.store = t.value; }
   else if (i === 'warmups') { S.warmups = num(t.value); syncWarmups(true); }
@@ -1194,5 +1286,5 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (!hadCtl || reloaded) { hadCtl = true; return; } reloaded = true; location.reload(); });
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && cur !== todayKey() && viewName() === 'hoy') { cur = todayKey(); render(); } });
-syncWarmups(); render(); resumeRest(); pushCheck();
+syncWarmups(); render(); resumeRest(); pushCheck().then(() => remindSync());
 }
