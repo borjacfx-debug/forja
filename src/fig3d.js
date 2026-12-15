@@ -30,10 +30,10 @@ function makeMats() {
   const fib = { normalMap: FIB, normalScale: new Vector2(.55, .55) };
   M.core = mat('#c4c9d0', { roughness: .55 });
   M.skin = mat('#c8ccd3', { roughness: .55 });
-  M.mus = mat('#d2d6dc', { ...fib, roughness: .48 });
-  M.prim = mat('#e5432b', { ...fib, emissive: new Color('#5a1006'), roughness: .42 });
-  M.sec = mat('#f0937a', { ...fib, emissive: new Color('#2a0a04'), roughness: .45 });
-  M.lv = [M.mus, mat('#efd3c9', fib), mat('#f5875f', fib), mat('#ef5a33', fib), M.prim]; // mapa: 0 a 4+ series
+  M.mus = mat('#e4e6ea', { ...fib, roughness: .48 });
+  M.prim = mat('#e01b1b', { ...fib, emissive: new Color('#600303'), roughness: .42 });
+  M.sec = mat('#f4a3a0', { ...fib, emissive: new Color('#2a0505'), roughness: .45 });
+  M.lv = [M.mus, mat('#f6d3d0', fib), mat('#f28a85', fib), mat('#e8443f', fib), M.prim]; // mapa: 0 a 4+ series
   M.steel = mat('#8a919b', { roughness: .3, metalness: .7 });
   M.dark = mat('#3b4048', { roughness: .4, metalness: .4 });
   M.pad = mat('#2a2e35', { roughness: .85 });
@@ -164,7 +164,7 @@ function buildTools() {
 }
 
 /* ---------- Escena ---------- */
-let R, scene, cam, shadow;
+let R, scene, cam, shadow, key;
 function init() {
   const c = document.createElement('canvas');
   R = new WebGLRenderer({ canvas: c, antialias: true, alpha: true, preserveDrawingBuffer: true });
@@ -172,7 +172,7 @@ function init() {
   makeMats(); buildBody(); buildTools();
   scene = new Scene(); cam = new PerspectiveCamera(28, 1, .05, 20);
   scene.add(new HemisphereLight('#ffffff', '#59606a', 1.5));
-  const key = new DirectionalLight('#ffffff', 2.3); key.position.set(2, 3.5, 3); scene.add(key);
+  key = new DirectionalLight('#ffffff', 2.3); scene.add(key);
   const fill = new DirectionalLight('#dfe8ff', .8); fill.position.set(-3, 1, 1.5); scene.add(fill);
   const rim = new DirectionalLight('#ffffff', 1.2); rim.position.set(-1.5, 2, -3); scene.add(rim);
   const back = new DirectionalLight('#ffffff', .9); back.position.set(1.5, 1, -3); scene.add(back);
@@ -220,7 +220,7 @@ const K = {
     a: { root: [0, .645, .08, -55, 0], sh: [10, 70, 0], el: 100, hip: [55, 10], kn: 80 }, b: { root: [0, .645, .08, -55, 0], sh: [92, 18, 0], el: 6, hip: [55, 10], kn: 80 } },
   pressO: { m: ['fdelt', 'sdelt'], s: ['tri', 'traps'], tool: 'db', scene: () => seat(), cam: [30, 1.1, 3.1, .95],
     a: { root: SIT, sh: [10, 85, 0], el: 125, hip: [88, 10], kn: 88 }, b: { root: SIT, sh: [12, 168, 0], el: 10, hip: [88, 10], kn: 88 } },
-  pull: { m: ['lats'], s: ['bic', 'upb', 'rdelt'], tool: 'handle', cable: [0, 2.15, .05], scene: () => grp(seat(.42, false), tower(-.45, 2.3), box(.08, .08, .55, M.dark, [0, 2.22, -.2]), box(.36, .08, .12, M.pad, [0, .77, .22])), cam: [-150, 1.25, 3.3, 1.05],
+  pull: { m: ['lats'], s: ['bic', 'upb', 'rdelt'], tool: 'handle', cable: [0, 2.15, .05], scene: () => grp(seat(.42, false), tower(.55, 2.3), box(.08, .08, .55, M.dark, [0, 2.22, .3]), box(.36, .08, .12, M.pad, [0, .77, .22])), cam: [-150, 1.25, 3.3, 1.05],
     a: { root: [0, .59, 0, -8, 0], sh: [172, 28, 0], el: 8, hip: [95, 10], kn: 95 }, b: { root: [0, .59, 0, -14, 0], sh: [40, 62, 0], el: 120, hip: [95, 10], kn: 95, hd: -8 } },
   row: { m: ['upb', 'lats'], s: ['bic', 'rdelt'], tool: 'grip', scene: () => grp(seat(.42, false), box(.32, .5, .08, M.pad, [0, .98, .3], [8, 0, 0]), box(.06, .9, .06, M.dark, [0, .5, .4]), box(.6, .03, .7, M.dark, [0, .015, .15])), cam: [-135, 1.2, 3.1, .85],
     a: { root: SIT, sp: 14, sh: [82, 14, 0], el: 6, hip: [92, 12], kn: 85, an: 5 }, b: { root: SIT, sp: 10, sh: [-8, 32, 0], el: 105, hip: [92, 12], kn: 85, an: 5 } },
@@ -252,7 +252,7 @@ const K = {
     a: { root: [0, .6, 0, -6, 0], sh: [10, 22, 0], el: 15, hip: [88, 8], kn: 5, an: -20 }, b: { root: [0, .6, 0, -6, 0], sh: [10, 22, 0], el: 15, hip: [88, 8], kn: 100, an: -10 } },
   legcurlL: { m: ['ham'], s: ['calf', 'glute'], scene: () => bench(1.4, .1, .5), cam: [-115, 1.1, 3.4, .5],
     a: { root: [0, .67, -.05, 90, 0], sh: [150, 20, 0], el: 70, hip: [-3, 6], kn: 5, an: -10, hd: -25 }, b: { root: [0, .67, -.05, 90, 0], sh: [150, 20, 0], el: 70, hip: [-3, 6], kn: 105, an: -10, hd: -25 } },
-  calf: { m: ['calf'], scene: () => grp(box(.5, .08, .2, M.pad, [0, .04, .26])), cam: [-120, 1, 3.2, .7],
+  calf: { m: ['calf'], scene: () => grp(box(.5, .08, .2, M.pad, [0, .04, .26])), cam: [-120, 1, 3.7, .85],
     a: { sh: [0, 7, 0], el: 10, an: -15 }, b: { sh: [0, 7, 0], el: 10, an: 30 }, anchor: ['toe', 0, [0, .1, .22]] },
   calfS: { m: ['calf'], scene: () => grp(seat(.39, false, -.1), box(.45, .06, .2, M.pad, [0, .7, .24]), box(.45, .06, .25, M.dark, [0, .03, .42])), cam: [-110, 1, 3.1, .6],
     a: { root: [0, .59, -.1, 0, 0], sh: [40, 15, 0], el: 50, hip: [88, 8], kn: 92, an: -10 }, b: { root: [0, .59, -.1, 0, 0], sh: [40, 15, 0], el: 50, hip: [85, 8], kn: 90, an: 22 }, anchor: ['toe', 0, [0, .085, .42]] },
@@ -264,7 +264,7 @@ const K = {
     a: { root: [0, .6, 0, 74, 0], sh: [74, 8, 0], el: 0, hip: [80, 6], kn: 88, an: 70, hd: -20 }, b: { root: [0, .6, 0, 74, 0], sh: [74, 8, 0], el: 0, hipL: [80, 6], knL: 88, hipR: [-20, 6], knR: 25, an: 70, hd: -20 }, anchor: ['kn', 'L', [.09, .095, -.18]] },
   crunch: { m: ['abs'], s: ['obl'], tool: 'handle', cable: [0, 2.1, .55], scene: () => grp(tower(.6), box(.5, .03, .5, M.pad, [0, .015, -.15])), cam: [70, 1.1, 3.2, .7],
     a: { root: [0, .55, -.3, 0, 0], sp: 15, sh: [150, 25, 0], el: 140, hip: [10, 8], kn: 95, an: 60, hd: 10 }, b: { root: [0, .55, -.3, 0, 0], sp: 62, ch: 38, sh: [150, 25, 0], el: 140, hip: [10, 8], kn: 99, an: 60, hd: 20 }, anchor: ['kn', 0, [0, .085, -.2]] },
-  revcrunch: { m: ['abs'], s: ['obl'], scene: () => mat2(.8, 1.8, -.1), cam: [65, .9, 3, .35],
+  revcrunch: { m: ['abs'], s: ['obl'], thumbPh: 0, scene: () => mat2(.8, 1.8, -.1), cam: [130, 1.9, 3, .2],
     a: { root: [0, .17, 0, -90, 0], sh: [-5, 15, 0], el: 0, hip: [70, 6], kn: 90, hd: 10 }, b: { root: [0, .2, .03, -108, 0], sp: 18, sh: [-5, 15, 0], el: 0, hip: [125, 6], kn: 95, hd: 20 } },
   backext: { m: ['lowb', 'glute'], s: ['ham'], scene: () => grp(box(.4, .08, .3, M.pad, [0, .78, .3], [-45, 0, 0]), box(.3, .08, .2, M.pad, [0, .3, -.52], [-45, 0, 0]), box(.5, .03, .6, M.dark, [0, .015, -.3])), cam: [-120, 1, 3.4, .7],
     a: { root: [0, .9, .05, 45, 0], sp: 60, ch: 20, sh: [0, 10, 0], el: 100, hip: [40, 6], kn: 0 }, b: { root: [0, .9, .05, 45, 0], sh: [0, 10, 0], el: 100, hip: [0, 6], kn: 0 }, anchor: ['an', 0, [0, .25, -.45]] },
@@ -297,14 +297,14 @@ const LABEL = { chest: 'Pecho', fdelt: 'Hombro frontal', sdelt: 'Hombro lateral'
 /* ---------- Poner la escena de un fotograma ---------- */
 const easeT = ph => (1 - Math.cos(ph * 2 * Math.PI)) / 2;
 let curScene = null;
-function pose(kind, ph, hl) {
-  const d = K[kind] || K.gen;
+function pose(kind, ph, hl, mm) {
+  const d = K[kind] || K.gen; mm = mm || { m: d.m, s: d.s || [] };
   if (!d.obj) { d.obj = d.scene(); scene.add(d.obj); }
   if (curScene !== d.obj) { if (curScene) curScene.visible = false; d.obj.visible = true; curScene = d.obj; }
   apply(lerpP(d.a, d.b, easeT(ph)));
   if (d.anchor) anchorTo(...d.anchor);
   body.updateMatrixWorld(true);
-  for (const { mesh, g } of muscles) mesh.material = hl ? M.lv[Math.min(4, hl[g] || 0)] : d.m.includes(g) ? M.prim : d.s?.includes(g) ? M.sec : M.mus;
+  for (const { mesh, g } of muscles) mesh.material = hl ? M.lv[Math.min(4, hl[g] || 0)] : mm.m.includes(g) ? M.prim : mm.s.includes(g) ? M.sec : M.mus;
   for (const c in CARRY) CARRY[c].visible = d.carry === c;
   DB.L.visible = DB.R.visible = d.tool === 'db'; GRIP.L.visible = GRIP.R.visible = d.tool === 'grip';
   J.haL.getWorldPosition(V); J.haR.getWorldPosition(V2); const mid = V.clone().add(V2).multiplyScalar(.5);
@@ -315,11 +315,12 @@ function pose(kind, ph, hl) {
   SLED.visible = d.tool === 'sled'; if (SLED.visible) { J.toeL.getWorldPosition(V); J.toeR.getWorldPosition(V2); SLED.position.copy(V).add(V2).multiplyScalar(.5); SLED.rotation.x = -50 * D2R; SLED.position.add(new Vector3(0, -.64, .77).multiplyScalar(.11)); }
   const [az0, h, dist, ty] = d.cam, az = kind === 'map' && d.view === 'back' ? 180 : az0;
   cam.position.set(Math.sin(az * D2R) * dist, h + .25, Math.cos(az * D2R) * dist); cam.lookAt(0, ty, 0); cam.updateProjectionMatrix();
+  key.position.set(Math.sin((az + 35) * D2R) * 3, 3.5, Math.cos((az + 35) * D2R) * 3); // la luz principal sigue a la cámara: lo que se ve, bien iluminado
   shadow.visible = kind !== 'map'; shadow.position.set(root.position.x, .002, root.position.z);
 }
-function renderTo(w, h, kind, ph, hl, view) {
+function renderTo(w, h, kind, ph, hl, view, mm) {
   if (R.domElement.width !== w || R.domElement.height !== h) R.setSize(w, h, false);
-  cam.aspect = w / h; (K[kind] || K.gen).view = view; pose(kind, ph, hl); R.render(scene, cam); return R.domElement;
+  cam.aspect = w / h; (K[kind] || K.gen).view = view; pose(kind, ph, hl, mm); R.render(scene, cam); return R.domElement;
 }
 
 /* ---------- En la página ---------- */
@@ -332,13 +333,13 @@ function drawCanvas(cv, ph) {
   if (!w || !h) return false;
   if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
   let hl = null; if (cv.dataset.hl) try { hl = JSON.parse(cv.dataset.hl); } catch (e) {}
-  const src = renderTo(w, h, kOf(cv), ph, hl, cv.dataset.view);
+  const src = renderTo(w, h, kOf(cv), ph, hl, cv.dataset.view, cv.dataset.n !== undefined ? musclesFor(cv.dataset.n, cv.dataset.mu) : null);
   const x = cv.getContext('2d'); x.clearRect(0, 0, w, h); x.drawImage(src, 0, 0); return true;
 }
 function thumb(img) {
-  const k = kOf(img);
-  if (!thumbs[k]) { renderTo(192, 192, k, .5); thumbs[k] = R.domElement.toDataURL('image/png'); }
-  img.src = thumbs[k];
+  const k = kOf(img), mm = musclesFor(img.dataset.n, img.dataset.mu), key = k + JSON.stringify(mm);
+  if (!thumbs[key]) { renderTo(192, 192, k, K[k]?.thumbPh ?? .5, null, null, mm); thumbs[key] = R.domElement.toDataURL('image/png'); }
+  img.src = thumbs[key];
 }
 let last = 0;
 function loop(t) {
@@ -354,5 +355,14 @@ function loop(t) {
     drawCanvas(cv, ((t / 1000) / PERIOD) % 1);
   });
 }
-const F = window.Forja3D = { kindOf, LABEL, muscles: (n, mu) => { const d = K[kindOf(n, mu)]; return { m: d.m, s: d.s || [] }; }, kinds: Object.keys(K), ok: false };
+// Ajustes por nombre (cuando la figura es la misma pero cambia el músculo) y por grupo muscular si no hay figura propia
+const BY_NAME = [[/martillo/, { m: ['bic', 'fore'], s: [] }], [/inclinad/, { m: ['chest', 'fdelt'], s: ['tri'] }], [/remo/, { m: ['upb', 'lats'], s: ['bic', 'rdelt'] }],
+  [/movilidad/, { m: ['glute', 'add'], s: ['lowb', 'calf', 'upb'] }], [/caminata lateral|banda/, { m: ['gmed'], s: ['glute', 'quad'] }], [/unilateral sin carga/, { m: ['ham', 'glute'], s: ['gmed', 'lowb'] }]];
+const MU_GROUP = [[/pecho/, ['chest']], [/hombro/, ['sdelt', 'fdelt']], [/biceps/, ['bic']], [/tricep/, ['tri']], [/espalda|dorsal/, ['lats', 'upb']], [/gluteo/, ['glute']], [/isquio|femoral/, ['ham']], [/cuadriceps|pierna/, ['quad', 'glute']], [/gemelo/, ['calf']], [/abdom|core/, ['abs', 'obl']], [/cardio/, ['quad', 'calf']], [/movilidad/, ['glute', 'add']]];
+function musclesFor(n, mu) {
+  const byName = BY_NAME.find(([re]) => re.test(nrm(n))); if (byName) return byName[1];
+  const d = K[kindOf(n, mu)]; if (d.m.length) return { m: d.m, s: d.s || [] };
+  const g = MU_GROUP.find(([re]) => re.test(nrm(mu))); return { m: g ? g[1] : ['abs'], s: [] };
+}
+const F = window.Forja3D = { kindOf, LABEL, muscles: musclesFor, kinds: Object.keys(K), ok: false };
 try { init(); F.ok = true; for (const k in J) J[k].name = k; F._dbg = { K, J, body, pose, DB, GRIP, CARRY }; F.render = (cv, ph) => drawCanvas(cv, ph); requestAnimationFrame(loop); } catch (e) { F.err = String(e); }
