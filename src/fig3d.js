@@ -5,7 +5,7 @@
 //   <canvas class="fx3" data-k="map" data-view="front|back" data-hl='{"chest":3,...}'> → mapa de músculos
 import { WebGLRenderer, Scene, PerspectiveCamera, Group, Mesh, SphereGeometry, CapsuleGeometry, CylinderGeometry, BoxGeometry, PlaneGeometry,
   MeshStandardMaterial, MeshBasicMaterial, HemisphereLight, DirectionalLight, Vector3, Vector2, CanvasTexture, ACESFilmicToneMapping, SRGBColorSpace,
-  Line, BufferGeometry, LineBasicMaterial, Float32BufferAttribute, RepeatWrapping, Color } from 'three';
+  Line, BufferGeometry, LineBasicMaterial, Float32BufferAttribute, RepeatWrapping, Color, Quaternion } from 'three';
 
 const D2R = Math.PI / 180;
 
@@ -38,6 +38,8 @@ function makeMats() {
   M.dark = mat('#3b4048', { roughness: .4, metalness: .4 });
   M.pad = mat('#2a2e35', { roughness: .85 });
   M.plate = mat('#24272c', { roughness: .45, metalness: .3 });
+  M.yel = mat('#e8c21a', { roughness: .5, metalness: .2 });
+  M.band = mat('#e0662a', { roughness: .7 });
 }
 
 /* ---------- Geometrías ---------- */
@@ -150,7 +152,28 @@ const bench = (len = 1.15, z = -.35, y = .44) => grp(box(.3, .07, len, M.pad, [0
 const seat = (y = .42, back = true, z = 0) => grp(box(.36, .07, .4, M.pad, [0, y, z]), cyl(.03, y, M.dark, [0, y / 2, z]), box(.5, .03, .5, M.dark, [0, .015, z]), ...(back ? [box(.36, .6, .07, M.pad, [0, y + .35, z - .23], [-8, 0, 0])] : []));
 const tower = (z = .55, y = 2.1) => grp(box(.09, y, .09, M.dark, [0, y / 2, z]), cyl(.045, .03, M.steel, [0, y - .05, z - .06], [0, 0, 90]), box(.5, .03, .4, M.dark, [0, .015, z]));
 const mat2 = (w = .8, d = 1.8, z = 0) => grp(box(w, .025, d, M.pad, [0, .012, z]));
-let DB, BAR, HANDLE, GRIP, CABLE, cableGeo, SLED, CARRY = {};
+const ez = () => grp(cyl(.012, 1.2, M.steel, [0, 0, 0], [0, 0, 90]), cyl(.12, .035, M.plate, [.47, 0, 0], [0, 0, 90]), cyl(.12, .035, M.plate, [-.47, 0, 0], [0, 0, 90]), cyl(.022, .14, M.steel, [.55, 0, 0], [0, 0, 90]), cyl(.022, .14, M.steel, [-.55, 0, 0], [0, 0, 90]));
+const hornPlate = (r = .16, side = 1) => grp(cyl(.022, .2, M.steel, [side * .1, 0, 0], [0, 0, 90]), cyl(r, .04, M.plate, [side * .08, 0, 0], [0, 0, 90]), cyl(r * .9, .035, M.plate, [side * .125, 0, 0], [0, 0, 90]));
+/* Piezas que se mueven con el cuerpo (palancas de máquinas de discos, rodillos, almohadillas) */
+const UPV = new Vector3(0, 1, 0), XV = new Vector3(1, 0, 0), T1 = new Vector3(), T2 = new Vector3(), T3 = new Vector3(), T4 = new Vector3();
+const bm = (r = .026, m) => new Mesh(new CylinderGeometry(r, r, 1, 14), m || M.dark); // barra de longitud 1 a lo largo de y
+function setBeam(o, a, b) { T3.subVectors(b, a); const L = Math.max(1e-4, T3.length()); o.position.addVectors(a, b).multiplyScalar(.5); o.scale.set(1, L, 1); o.quaternion.setFromUnitVectors(UPV, T3.divideScalar(L)); }
+function alignX(o, a, b) { T3.subVectors(b, a).normalize(); o.position.addVectors(a, b).multiplyScalar(.5); o.quaternion.setFromUnitVectors(XV, T3); }
+const v3 = a => new Vector3(...a);
+const gp = (s, out = new Vector3()) => J['ha' + s].localToWorld(out.set(0, -.062, .016)); // punto de agarre (centro del puño)
+const jw = (n, out = new Vector3()) => J[n].getWorldPosition(out);
+// palanca de una máquina de discos: empuñadura en la mano → brazo hasta el eje → cuerno con discos
+function mkLever(o, s, opt = {}) {
+  const L = { grip: bm(.017, M.pad), stub: bm(.02), arm: bm(.03), pl: hornPlate(opt.r || .15, s), opt, s };
+  o.add(L.grip, L.stub, L.arm, L.pl); (o.userData.levers ||= []).push(L); return L;
+}
+function updLever(L, G) {
+  const { opt, s } = L, X = s * opt.x, P = v3(opt.pivot).setX(X);
+  const H = T1.set(X, G.y, G.z); if (opt.gripAxis === 'z') { setBeam(L.grip, T2.copy(G).setZ(G.z - .07), T4.copy(G).setZ(G.z + .07)); } else if (opt.gripAxis === 'y') { setBeam(L.grip, T2.copy(G).setY(G.y - .08), T4.copy(G).setY(G.y + .08)); } else setBeam(L.grip, T2.copy(G).setX(G.x - s * .07), T4.copy(G).setX(G.x + s * .07));
+  setBeam(L.stub, G, H); setBeam(L.arm, H, P);
+  const f = opt.plateAt ?? .3; L.pl.position.copy(H).lerp(P, f); L.pl.quaternion.identity();
+}
+let DB, BAR, HANDLE, GRIP, CABLE, cableGeo, SLED, EZ, LAT, CARRY = {};
 function buildTools() {
   DB = { L: dumbbell(), R: dumbbell() }; J.haL.add(DB.L); J.haR.add(DB.R); DB.L.position.y = DB.R.position.y = -.04;
   GRIP = { L: cyl(.016, .13, M.dark, [0, -.04, .01]), R: cyl(.016, .13, M.dark, [0, -.04, .01]) }; J.haL.add(GRIP.L); J.haR.add(GRIP.R);
@@ -158,9 +181,16 @@ function buildTools() {
   BAR = barbell(); HANDLE = grp(cyl(.014, .3, M.steel, [0, 0, 0], [0, 0, 90]));
   cableGeo = new BufferGeometry(); cableGeo.setAttribute('position', new Float32BufferAttribute(new Float32Array(6), 3));
   CABLE = new Line(cableGeo, new LineBasicMaterial({ color: '#4a5059' }));
-  SLED = grp(box(.55, .04, .4, M.dark, [0, 0, 0]));
+  SLED = grp(box(.55, .04, .4, M.dark, [0, 0, 0]), (() => { const h = hornPlate(.17, 1); h.position.set(.3, .1, -.05); return h; })(), (() => { const h = hornPlate(.17, -1); h.position.set(-.3, .1, -.05); return h; })());
+  EZ = ez();
   CARRY.hackpad = grp(box(.42, .62, .07, M.pad, [0, .12, -.15]), box(.12, .07, .16, M.pad, [.15, .31, -.06]), box(.12, .07, .16, M.pad, [-.15, .31, -.06]));
-  J.ch.add(CARRY.hackpad); CARRY.hackpad.visible = false;
+  for (const sd of [1, -1]) { const h = hornPlate(.17, sd); h.position.set(sd * .22, .25, -.15); CARRY.hackpad.add(h); }
+  CARRY.calfpad = grp(box(.11, .07, .24, M.pad, [.12, .325, 0]), box(.11, .07, .24, M.pad, [-.12, .325, 0]));
+  CARRY.chestpad = grp(box(.36, .48, .07, M.pad, [0, .1, .16]));
+  for (const c of ['hackpad', 'calfpad', 'chestpad']) { J.ch.add(CARRY[c]); CARRY[c].visible = false; }
+  CARRY.belt = grp(box(.5, .05, .17, M.pad, [0, 0, 0])); CARRY.belt.position.set(0, -.02, .125); CARRY.belt.rotation.x = -20 * D2R; root.add(CARRY.belt); CARRY.belt.visible = false;
+  for (const sd of [1, -1]) { const c = CARRY[sd > 0 ? 'abdL' : 'abdR'] = grp(box(.045, .17, .13, M.pad, [0, 0, 0])); c.position.set(sd * .1, -.33, .01); J[sd > 0 ? 'hipL' : 'hipR'].add(c); c.visible = false; }
+  LAT = grp(cyl(.014, 1.1, M.steel, [0, 0, 0], [0, 0, 90]), cyl(.019, .16, M.pad, [.46, 0, 0], [0, 0, 90]), cyl(.019, .16, M.pad, [-.46, 0, 0], [0, 0, 90]));
 }
 
 /* ---------- Escena ---------- */
@@ -179,7 +209,7 @@ function init() {
   const t = document.createElement('canvas'); t.width = t.height = 128; const x = t.getContext('2d'), gr = x.createRadialGradient(64, 64, 4, 64, 64, 64);
   gr.addColorStop(0, 'rgba(0,0,0,.32)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = gr; x.fillRect(0, 0, 128, 128);
   shadow = new Mesh(new PlaneGeometry(1.5, 1.5), new MeshBasicMaterial({ map: new CanvasTexture(t), transparent: true, depthWrite: false })); shadow.rotation.x = -Math.PI / 2; shadow.position.y = .002;
-  scene.add(shadow, body, BAR, HANDLE, CABLE, SLED);
+  scene.add(shadow, body, BAR, HANDLE, CABLE, SLED, EZ, LAT);
 }
 
 /* ---------- Posturas ----------
@@ -204,6 +234,17 @@ function apply(p) {
   }
 }
 const V = new Vector3(), V2 = new Vector3();
+// mover el brazo para que la mano llegue a un punto (apoyo de la mano libre)
+function reach(side, target, p) {
+  const sg = side === 'L' ? 1 : -1, sh = p['sh' + side].slice(), tg = new Vector3(...target); let el = p['el' + side];
+  const set = () => { J['sh' + side].rotation.set(-sh[0] * D2R, sg * (sh[2] || 0) * D2R, sg * sh[1] * D2R); J['el' + side].rotation.x = -el * D2R; J['sh' + side].updateMatrixWorld(true); return gp(side, V2).distanceTo(tg); };
+  body.updateMatrixWorld(true); let e = set(), step = 10;
+  const vars = [[() => sh[0], v => sh[0] = v], [() => sh[1], v => sh[1] = Math.max(0, v)], [() => el, v => el = Math.min(150, Math.max(0, v))]];
+  for (let it = 0; it < 60 && step > .4 && e > .005; it++) { let imp = false;
+    for (const [g, st] of vars) for (const d of [step, -step]) { const old = g(); st(old + d); const e2 = set(); if (e2 < e - 1e-5) { e = e2; imp = true; } else st(old); }
+    if (!imp) step /= 2; }
+  set();
+}
 function anchorTo(what, side, target) {
   body.updateMatrixWorld(true);
   if (side) J[what + side].getWorldPosition(V); else { J[what + 'L'].getWorldPosition(V); J[what + 'R'].getWorldPosition(V2); V.add(V2).multiplyScalar(.5); }
@@ -278,13 +319,108 @@ const K = {
     a: { sh: [2, 16, 0], el: 12, hip: [0, 5], hd: 0 }, b: { sh: [2, 16, 0], el: 12, hip: [0, 5] }, anchor: ['an', 0, [0, .075, 0]] },
 };
 
+
+/* ---------- Máquinas del gimnasio (palancas de discos que siguen a las manos y a las piernas) ---------- */
+const Q1 = new Quaternion();
+const dirOf = (jn, lx, ly, lz, out) => out.set(lx, ly, lz).applyQuaternion(J[jn].getWorldQuaternion(Q1)).normalize();
+const legLevers = (o) => { o.userData.roll = bm(.055, M.pad); o.userData.armL = bm(.026); o.userData.armR = bm(.026); o.userData.plL = hornPlate(.15, 1); o.userData.plR = hornPlate(.15, -1); o.add(o.userData.roll, o.userData.armL, o.userData.armR, o.userData.plL, o.userData.plR); return o; };
+// rodillo sobre los tobillos (por delante: front=1; por detrás: front=-1) con brazos hasta el eje de la rodilla
+function updRoll(o, front, sides = ['L', 'R'], half = .26) {
+  const u = o.userData, A = T1.set(0, 0, 0), n = sides.length;
+  for (const sd of sides) { A.add(jw('an' + sd, T2)); } A.divideScalar(n);
+  A.add(dirOf('kn' + sides[0], 0, 0, front, T2).multiplyScalar(.088)).add(dirOf('kn' + sides[0], 0, 1, 0, T4).multiplyScalar(front > 0 ? .1 : .05));
+  const cx = n === 2 ? 0 : A.x, a = T2.set(cx + half, A.y, A.z), b = T4.set(cx - half, A.y, A.z);
+  if (n === 2) setBeam(u.roll, a, b); else setBeam(u.roll, T2.set(A.x + .1, A.y, A.z), T4.set(A.x - .1, A.y, A.z));
+  const K0 = jw('kn' + sides[0], new Vector3());
+  const ends = n === 2 ? [[u.armL, u.plL, half], [u.armR, u.plR, -half]] : [[u.armR, u.plR, sides[0] === 'R' ? -.16 : .16]];
+  u.armL.visible = u.plL.visible = n === 2 || sides[0] === 'L';
+  for (const [arm, pl, dx] of ends) { const e = new Vector3(cx + dx, A.y, A.z); if (n === 1) e.x = A.x + dx; const piv = new Vector3(e.x, K0.y, K0.z); setBeam(arm, e, piv); pl.position.copy(piv).lerp(e, .15); pl.position.y -= 0; }
+  if (n === 2) { u.plL.visible = u.plR.visible = true; } else { u.plR.visible = true; u.armR.visible = true; }
+}
+const frame = (...parts) => grp(...parts);
+const deckScene = (front) => { // máquina de aperturas / pájaro (contactor)
+  const o = grp(seat(.42, !front), box(.5, 1.75, .08, M.dark, [0, .875, front ? .6 : -.42]), box(.56, .06, .08, M.dark, [0, 1.76, front ? .6 : -.42]), box(.3, 1.1, .14, M.plate, [0, .6, front ? .72 : -.55]));
+  if (front) o.add(box(.34, .48, .07, M.pad, [0, .92, .27], [8, 0, 0]), box(.06, .5, .06, M.dark, [0, .55, .34]));
+  o.userData.deck = { front, parts: [1, -1].map(sd => { const g = bm(.017, M.pad), a1 = bm(.024), a2 = bm(.024); o.add(g, a1, a2); return { sd, g, a1, a2 }; }) }; return o;
+};
+function updDeck(o) {
+  const { front, parts } = o.userData.deck;
+  for (const { sd, g, a1, a2 } of parts) { const G = gp(sd > 0 ? 'L' : 'R', new Vector3()); setBeam(g, T1.copy(G).setY(G.y - .09), T2.copy(G).setY(G.y + .09)); const top = G.clone().setY(G.y + .1), Qp = new Vector3(sd * .21, top.y, front ? .27 : -.08); setBeam(a1, top, Qp); setBeam(a2, Qp, new Vector3(sd * .21, 1.76, front ? .6 : -.42)); }
+}
+const STAND = [0, .95, 0, 0, 0, 0];
+const LEAN = { root: [0, .95, 0, 42, 0], hip: [42, 7], kn: 12, an: 4, hd: -25 };
+Object.assign(K, {
+  pressH: { ...K.pressH, scene: () => grp(bench(), ...[1, -1].flatMap(sd => [box(.07, 1.25, .07, M.dark, [sd * .56, .625, -.8]), box(.07, .05, .45, M.dark, [sd * .56, .025, -.75]), box(.06, .09, .1, M.yel, [sd * .56, 1.0, -.73]), box(.06, .09, .1, M.yel, [sd * .56, .7, -.73])]), box(1.19, .06, .06, M.dark, [0, 1.25, -.8])) },
+  pressIM: { m: ['chest', 'fdelt'], s: ['tri'], levers: true, cam: [55, 1.05, 3.3, .85],
+    scene: () => { const o = grp(box(.34, .07, .72, M.pad, [0, .69, -.27], [35, 0, 0]), box(.34, .07, .36, M.pad, [0, .45, .2]), box(.06, .42, .06, M.dark, [0, .21, 0]), box(1.1, .03, .7, M.dark, [0, .015, -.2]),
+      ...[1, -1].map(sd => box(.07, 1.85, .07, M.dark, [sd * .52, .925, -.48])), box(1.1, .07, .07, M.dark, [0, 1.85, -.48]));
+      for (const sd of [1, -1]) mkLever(o, sd, { x: .52, pivot: [0, 1.82, -.46], plateAt: .22, r: .16 }); return o; },
+    a: { root: [0, .645, .08, -55, 0], sh: [22, 55, 0], el: 105, hip: [55, 10], kn: 80 }, b: { root: [0, .645, .08, -55, 0], sh: [88, 22, 0], el: 8, hip: [55, 10], kn: 80 } },
+  row: { ...K.row, levers: true, tool: null, scene: () => { const o = grp(seat(.42, false), box(.32, .5, .08, M.pad, [0, .98, .3], [8, 0, 0]), box(.06, .9, .06, M.dark, [0, .5, .4]), box(1.1, .03, 1.2, M.dark, [0, .015, .3]), ...[1, -1].map(sd => box(.08, 1.62, .08, M.dark, [sd * .5, .81, .78])), box(1.08, .08, .08, M.dark, [0, 1.62, .78]));
+      for (const sd of [1, -1]) mkLever(o, sd, { x: .5, pivot: [0, 1.58, .78], plateAt: .18, gripAxis: 'y' }); return o; } },
+  rowT: { m: ['upb', 'lats'], s: ['bic', 'rdelt'], carry: 'chestpad', cam: [-125, 1.15, 3.3, .75],
+    scene: () => { const o = grp(box(.6, .05, .5, M.plate, [0, .025, 0]), box(.08, .08, 1.3, M.dark, [0, .04, .55]), box(.3, .2, .1, M.dark, [0, .1, 1.15])); const u = o.userData; u.post = bm(.035); u.bar = bm(.03); u.cross = bm(.018, M.pad); u.gl = bm(.017, M.pad); u.gr = bm(.017, M.pad); u.pl = grp(hornPlate(.17, 1), hornPlate(.17, -1)); o.add(u.post, u.bar, u.cross, u.gl, u.gr, u.pl); return o; },
+    upd: (o) => { const u = o.userData, P = CARRY.chestpad.localToWorld(T1.set(0, -.05, .05)).clone(); setBeam(u.post, P, T2.set(P.x, .05, P.z)); const gL = gp('L', new Vector3()), gR = gp('R', new Vector3()), H = gL.clone().add(gR).multiplyScalar(.5);
+      setBeam(u.cross, gL, gR); setBeam(u.gl, T2.copy(gL).setZ(gL.z - .07), T4.copy(gL).setZ(gL.z + .07)); setBeam(u.gr, T2.copy(gR).setZ(gR.z - .07), T4.copy(gR).setZ(gR.z + .07));
+      const piv = new Vector3(0, .1, 1.15); setBeam(u.bar, piv, H); u.pl.position.copy(H).lerp(piv, .28); },
+    a: { ...LEAN, sh: [52, 14, 0], el: 6 }, b: { ...LEAN, sh: [-12, 30, 0], el: 112 }, anchor: ['an', 0, [0, .1, 0]] },
+  rowC: { m: ['upb', 'lats'], s: ['bic', 'rdelt'], tool: 'handle', cable: [0, .55, 1.05], cam: [-130, 1.1, 3.3, .7],
+    scene: () => grp(seat(.42, false), box(.4, .04, .25, M.pad, [0, .2, .5], [-60, 0, 0]), box(.1, .25, .06, M.dark, [0, .1, .58]), box(.3, .03, 1.2, M.dark, [0, .015, .45]), box(.09, 1.3, .09, M.dark, [0, .65, 1.1]), cyl(.045, .03, M.steel, [0, .55, 1.06], [0, 0, 90])),
+    a: { root: SIT, sp: 14, sh: [82, 6, 0], el: 6, hip: [92, 12], kn: 70, an: 5 }, b: { root: SIT, sp: 4, sh: [-12, 16, 0], el: 112, hip: [92, 12], kn: 70, an: 5 } },
+  pull: { ...K.pull, tool: 'lat', cable: null, scene: () => { const o = grp(seat(.42, false), box(.36, .08, .12, M.pad, [0, .77, .22]), box(.08, 2.3, .08, M.dark, [0, 1.15, .72]), box(.6, .03, 1.3, M.dark, [0, .015, .3]), box(.08, .06, .3, M.dark, [0, 2.27, .6])); const u = o.userData; u.arm = bm(.03); u.pl = grp(hornPlate(.16, 1), hornPlate(.16, -1)); o.add(u.arm, u.pl); return o; },
+    upd: (o) => { const u = o.userData, H = gp('L', new Vector3()).add(gp('R', T2)).multiplyScalar(.5), P = new Vector3(0, 2.25, .62); setBeam(u.arm, H, P); u.pl.position.copy(P).lerp(H, -.25); } },
+  pullU: { m: ['lats'], s: ['bic', 'upb', 'rdelt'], levers: true, cam: [-150, 1.25, 3.4, 1.05],
+    scene: () => { const o = grp(seat(.42, false), box(.36, .08, .12, M.pad, [0, .77, .22]), ...[1, -1].map(sd => box(.08, 2.1, .08, M.dark, [sd * .48, 1.05, -.5])), box(1.04, .08, .08, M.dark, [0, 2.08, -.5]), box(1.1, .03, 1.2, M.dark, [0, .015, -.1]));
+      for (const sd of [1, -1]) mkLever(o, sd, { x: .48, pivot: [0, 2.05, -.5], plateAt: .3, gripAxis: 'z' }); return o; },
+    a: { root: [0, .59, 0, -6, 0], sh: [170, 18, 0], el: 10, hip: [95, 10], kn: 95 }, b: { root: [0, .59, 0, -12, 0], sh: [28, 34, 0], el: 128, hip: [95, 10], kn: 95, hd: -6 } },
+  curl: { ...K.curl, tool: 'ez' },
+  hammer: { m: ['bic', 'fore'], s: [], tool: 'db', dbRot: 90, scene: () => grp(), cam: [40, 1.15, 3.2, 1.05],
+    a: { sh: [4, 8, 0], el: 8, hip: [0, 5] }, b: { sh: [10, 8, 0], el: 132, hip: [0, 5] }, anchor: ['an', 0, [0, .075, 0]] },
+  bayes: { m: ['bic'], s: ['fore'], grip: 'R', cable: [-.22, .5, -.6], cableHand: 'R', scene: () => grp(box(.09, 1.9, .09, M.dark, [-.22, .95, -.66]), cyl(.045, .03, M.steel, [-.22, .5, -.61], [0, 0, 90]), box(.5, .03, .4, M.dark, [-.22, .015, -.66])), cam: [-75, 1.15, 3.2, 1.05],
+    a: { sp: -2, shR: [-30, 10, 0], elR: 8, shL: [0, 8, 0], elL: 12, hipL: [16, 5], knL: 10, hipR: [-8, 5], knR: 4 }, b: { sp: -2, shR: [-24, 10, 0], elR: 128, shL: [0, 8, 0], elL: 12, hipL: [16, 5], knL: 10, hipR: [-8, 5], knR: 4 }, anchor: ['an', 0, [0, .075, .05]] },
+  legcurlL: { ...K.legcurlL, scene: () => legLevers(grp(bench(1.4, .1, .5), box(.5, .04, .06, M.dark, [0, .62, .85]), box(.06, .5, .06, M.dark, [0, .3, .85]))), upd: o => updRoll(o, -1) },
+  legext: { ...K.legext, scene: () => legLevers(seat(.42, true, -.02)), upd: o => updRoll(o, 1) },
+  legextU: { m: ['quad'], s: [], scene: () => legLevers(seat(.42, true, -.02)), upd: o => updRoll(o, 1, ['R']), cam: [-70, 1, 3, .75],
+    a: { root: [0, .6, 0, -6, 0], sh: [10, 22, 0], el: 15, hip: [88, 8], kn: 92, an: -15 }, b: { root: [0, .6, 0, -6, 0], sh: [10, 22, 0], el: 15, hip: [88, 8], knL: 92, knR: 5, anR: -20, anL: -15 } },
+  calf: { m: ['calf'], carry: 'calfpad', cam: [-120, 1.1, 3.7, .95],
+    scene: () => { const o = grp(box(.6, .08, .24, M.plate, [0, .04, .24]), box(.36, .46, .07, M.pad, [0, 1.12, .27]), box(.07, 1.1, .07, M.dark, [0, .55, .36]), box(.07, .07, .5, M.dark, [0, .05, .5]), box(.6, .07, .07, M.dark, [0, .95, .62]), ...[1, -1].map(sd => box(.07, .95, .07, M.dark, [sd * .27, .475, .62])));
+      const u = o.userData; u.arms = [1, -1].map(sd => { const a = bm(.03), pl = hornPlate(.16, sd), h = bm(.016, M.pad); o.add(a, pl, h); return { sd, a, pl, h }; }); return o; },
+    upd: (o) => { for (const { sd, a, pl, h } of o.userData.arms) { const S0 = CARRY.calfpad.localToWorld(new Vector3(sd * .12, .33, .12)), P = new Vector3(sd * .27, .98, .62); setBeam(a, S0, P); pl.position.copy(S0).lerp(P, .55); pl.position.x = sd * .27; setBeam(h, S0, T2.copy(S0).setY(S0.y + .14)); } },
+    reach: { L: () => CARRY.calfpad.localToWorld(new Vector3(.12, .45, .12)).toArray(), R: () => CARRY.calfpad.localToWorld(new Vector3(-.12, .45, .12)).toArray() },
+    a: { sh: [60, 30, 0], el: 120, an: -15 }, b: { sh: [60, 30, 0], el: 120, an: 30 }, anchor: ['toe', 0, [0, .1, .22]] },
+  calfS: { ...K.calfS, reach: { L: () => { const k = jw('knL', new Vector3()); return [.2, k.y + .15, k.z - .02]; }, R: () => { const k = jw('knR', new Vector3()); return [-.2, k.y + .15, k.z - .02]; } }, scene: () => { const o = grp(seat(.39, false, -.1), box(.45, .06, .25, M.dark, [0, .03, .42])); const u = o.userData; u.pad = box(.45, .06, .2, M.pad, [0, 0, 0]); u.arms = [1, -1].map(sd => { const a = bm(.026), pl = hornPlate(.15, sd); o.add(a, pl); return { sd, a, pl }; }); o.add(u.pad); return o; },
+    upd: (o) => { const u = o.userData, Kn = jw('knL', new Vector3()).add(jw('knR', T2)).multiplyScalar(.5); u.pad.position.set(0, Kn.y + .1, Kn.z - .03); for (const { sd, a, pl } of u.arms) { const e = new Vector3(sd * .25, Kn.y + .1, Kn.z - .03), P = new Vector3(sd * .25, .25, .62); setBeam(a, e, P); pl.position.copy(e).lerp(P, .3); } } },
+  calfU: { m: ['calf'], carry: 'calfpad', cam: [-120, 1.1, 3.7, .95], scene: (...x) => K.calf.scene(...x), upd: o => K.calf.upd(o), reach: K.calf.reach,
+    a: { sh: [60, 30, 0], el: 120, anR: -15, hipL: [12, 3], knL: 75, anL: 20 }, b: { sh: [60, 30, 0], el: 120, anR: 30, hipL: [12, 3], knL: 75, anL: 20 }, anchor: ['toe', 'R', [-.12, .1, .22]] },
+  thrust: { ...K.thrust, tool: null, carry: 'belt', scene: () => { const o = grp(box(.9, .4, .25, M.pad, [0, .2, -.5]), box(1.2, .03, 1.6, M.dark, [0, .015, .1]), box(.9, .05, .5, M.plate, [0, .045, .5])); const u = o.userData; u.arms = [1, -1].map(sd => { const a = bm(.03), pl = hornPlate(.17, sd), h = bm(.017, M.pad); o.add(a, pl, h); return { sd, a, pl, h }; }); return o; },
+    upd: (o) => { for (const { sd, a, pl, h } of o.userData.arms) { const e = CARRY.belt.localToWorld(new Vector3(sd * .3, 0, 0)), P = new Vector3(sd * .34, .2, .62); setBeam(a, e, P); pl.position.copy(e); pl.position.x = sd * .36; const g = gp(sd > 0 ? 'L' : 'R', new Vector3()); setBeam(h, T2.copy(g).setZ(g.z - .07), T4.copy(g).setZ(g.z + .07)); } } },
+  abd: { ...K.abd, carry: ['abdL', 'abdR'], scene: () => { const o = seat(); o.userData.arms = [1, -1].map(sd => { const a = bm(.024); o.add(a); return { sd, a }; }); return o; },
+    upd: (o) => { for (const { sd, a } of o.userData.arms) setBeam(a, CARRY[sd > 0 ? 'abdL' : 'abdR'].localToWorld(new Vector3(0, -.06, 0)), T2.set(sd * .14, .2, .3)); } },
+  walk: { m: ['gmed'], s: ['glute', 'quad'], scene: () => grp(), cam: [10, 1.05, 3.2, .8],
+    scene2: 1, upd: (o) => { const u = o.userData; if (!u.bf) { u.bf = bm(.008, M.band); u.bb = bm(.008, M.band); o.add(u.bf, u.bb); }
+      setBeam(u.bf, J.hipL.localToWorld(new Vector3(.02, -.35, .06)), J.hipR.localToWorld(T2.set(-.02, -.35, .06))); setBeam(u.bb, J.hipL.localToWorld(new Vector3(.02, -.35, -.06)), J.hipR.localToWorld(T2.set(-.02, -.35, -.06))); },
+    a: { root: [0, .95, 0, 12, 0], sp: 4, hd: -10, sh: [25, 12, 0], el: 70, hip: [30, 6], kn: 42, an: -12 }, b: { root: [0, .95, 0, 12, 0], sp: 4, hd: -10, sh: [25, 12, 0], el: 70, hipL: [30, 22], hipR: [30, 6], kn: 42, an: -12 }, anchor: ['an', 'R', [-.12, .075, 0]] },
+  hinge: { ...K.hinge, cam: [-70, 1, 3.2, .75], dbSide: 'R', reach: { L: t => [.45, 1.02 - .3 * t, .32] }, scene: () => grp(box(.06, 1.15, .06, M.dark, [.45, .575, .32]), box(.35, .03, .35, M.dark, [.45, .015, .32])) },
+  hinge0: { m: ['ham', 'glute'], s: ['gmed', 'lowb'], cam: [-70, 1, 3.2, .75], a: K.hinge.a, b: K.hinge.b, anchor: K.hinge.anchor, reach: { L: t => [.45, 1.02 - .3 * t, .32] }, scene: () => grp(box(.06, 1.15, .06, M.dark, [.45, .575, .32]), box(.35, .03, .35, M.dark, [.45, .015, .32])) },
+  kick: { m: ['glute'], s: ['ham'], carry: 'chestpad', cam: [-80, 1.05, 3.4, .75],
+    scene: () => { const o = grp(box(.7, .05, .55, M.plate, [0, .025, .1]), box(.5, .04, .06, M.pad, [0, 1.05, .78])); const u = o.userData; u.post = bm(.035); u.fp = box(.16, .025, .28, M.pad, [0, 0, 0]); u.arm = bm(.028); u.pl = hornPlate(.16, -1); o.add(u.post, u.fp, u.arm, u.pl); return o; },
+    upd: (o) => { const u = o.userData, P = CARRY.chestpad.localToWorld(T1.set(0, -.05, .05)).clone(); setBeam(u.post, P, T2.set(P.x, .05, P.z));
+      J.anR.localToWorld(u.fp.position.set(0, -.09, .06)); u.fp.quaternion.copy(J.anR.getWorldQuaternion(Q1)); const e = u.fp.position.clone(), piv = new Vector3(-.34, jw('hipR', T2).y, jw('hipR', T2).z); e.x = -.3; setBeam(u.arm, e, piv); u.pl.position.copy(piv).lerp(e, .3); u.pl.position.x = -.36; },
+    a: { ...LEAN, sh: [70, 18, 0], el: 40, hipL: [42, 7], knL: 12, hipR: [92, 5], knR: 95, anR: 0 }, b: { ...LEAN, sh: [70, 18, 0], el: 40, hipL: [42, 7], knL: 12, hipR: [18, 5], knR: 40, anR: 10 }, anchor: ['an', 'L', [.1, .12, 0]] },
+  fly: { ...K.fly, tool: null, scene: () => deckScene(false), upd: updDeck },
+  rear: { ...K.rear, tool: null, scene: () => deckScene(true), upd: updDeck },
+});
+
 /* ---------- Qué figura corresponde a cada ejercicio ---------- */
 const nrm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 const RULES = [
-  [/bici|cicl|spinning/, 'bike'], [/plancha/, 'plank'], [/caminata lateral|monster walk|banda/, 'abd'], [/movilidad|estiramiento/, 'gen'],
+  [/bici|cicl|spinning/, 'bike'], [/plancha/, 'plank'], [/caminata lateral|monster walk|banda/, 'walk'], [/movilidad|estiramiento/, 'gen'],
+  [/curl femoral sentado|femoral sentado/, 'legcurl'], [/extension de cuadriceps unilateral|cuadriceps unilateral/, 'legextU'], [/gemelo unilateral/, 'calfU'], [/sin carga/, 'hinge0'],
+  [/martillo/, 'hammer'], [/bayesiano/, 'bayes'], [/remo en t\b|remo t\b|barra t\b/, 'rowT'], [/remo sentado|remo en polea|remo polea|remo bajo/, 'rowC'], [/jalon neutro|jalon unilateral/, 'pullU'],
+  [/inclinado en maquina|press inclinado maquina/, 'pressIM'],
   [/patada/, 'kick'], [/hip thrust/, 'thrust'], [/puente/, 'bridge'], [/abduccion lateral|lateral tumbado/, 'abdL'], [/abduc/, 'abd'],
   [/crunch inverso|elevacion(es)? de piernas/, 'revcrunch'], [/crunch|abdominal|rueda/, 'crunch'], [/extension lumbar|extension de espalda|lumbar|hiperext/, 'backext'],
-  [/femoral tumbado|curl femoral tumbado/, 'legcurlL'], [/curl femoral|femoral/, 'legcurl'], [/extension de cuadriceps|cuadriceps/, 'legext'],
+  [/femoral tumbado|curl femoral tumbado/, 'legcurlL'], [/curl femoral|femoral/, 'legcurlL'], [/extension de cuadriceps|cuadriceps/, 'legext'],
   [/gemelo.*sentad|soleo/, 'calfS'], [/gemelo|pantorrilla/, 'calf'], [/prensa/, 'legpress'], [/rumano|peso muerto/, 'hinge'], [/sentadilla|hack|zancada|bulgara|goblet/, 'squat'],
   [/(tricep|frances).*(cabeza|overhead|encima)/, 'tricepsOH'], [/tricep|frances|fondos/, 'triceps'], [/curl|bayesiano/, 'curl'],
   [/deltoides posterior|pajaro|face pull|posterior/, 'rear'], [/apertura|mariposa|pec deck|cruce/, 'fly'], [/elevacion(es)? lateral|lateral/, 'raise'],
@@ -301,17 +437,20 @@ function pose(kind, ph, hl, mm) {
   const d = K[kind] || K.gen; mm = mm || { m: d.m, s: d.s || [] };
   if (!d.obj) { d.obj = d.scene(); scene.add(d.obj); }
   if (curScene !== d.obj) { if (curScene) curScene.visible = false; d.obj.visible = true; curScene = d.obj; }
-  apply(lerpP(d.a, d.b, easeT(ph)));
+  const t = easeT(ph), P = lerpP(d.a, d.b, t); apply(P);
   if (d.anchor) anchorTo(...d.anchor);
+  if (d.reach) { body.updateMatrixWorld(true); for (const sd in d.reach) reach(sd, d.reach[sd](t), P); }
   body.updateMatrixWorld(true);
   for (const { mesh, g } of muscles) mesh.material = hl ? M.lv[Math.min(4, hl[g] || 0)] : mm.m.includes(g) ? M.prim : mm.s.includes(g) ? M.sec : M.mus;
-  for (const c in CARRY) CARRY[c].visible = d.carry === c;
-  DB.L.visible = DB.R.visible = d.tool === 'db'; GRIP.L.visible = GRIP.R.visible = d.tool === 'grip';
-  J.haL.getWorldPosition(V); J.haR.getWorldPosition(V2); const mid = V.clone().add(V2).multiplyScalar(.5);
-  BAR.visible = d.tool === 'bar';
-  if (BAR.visible) { if (kind === 'thrust') { J.hipL.getWorldPosition(V); J.hipR.getWorldPosition(V2); BAR.position.copy(V).add(V2).multiplyScalar(.5); BAR.position.y += .13; } else BAR.position.copy(mid); }
-  HANDLE.visible = d.tool === 'handle'; if (HANDLE.visible) HANDLE.position.copy(mid);
-  CABLE.visible = !!d.cable; if (d.cable) { const a = cableGeo.attributes.position; a.setXYZ(0, ...d.cable); a.setXYZ(1, mid.x, mid.y, mid.z); a.needsUpdate = true; cableGeo.computeBoundingSphere(); }
+  const cs = [].concat(d.carry || []); for (const c in CARRY) CARRY[c].visible = cs.includes(c);
+  DB.L.visible = d.tool === 'db' && d.dbSide !== 'R'; DB.R.visible = d.tool === 'db' || d.dbSide === 'R'; DB.L.rotation.y = DB.R.rotation.y = (d.dbRot || 0) * D2R;
+  GRIP.L.visible = d.tool === 'grip' || d.grip === 'L'; GRIP.R.visible = d.tool === 'grip' || d.grip === 'R';
+  body.updateMatrixWorld(true);
+  const gL = gp('L', new Vector3()), gR = gp('R', new Vector3()), mid = gL.clone().add(gR).multiplyScalar(.5);
+  for (const [o, n] of [[BAR, 'bar'], [EZ, 'ez'], [LAT, 'lat'], [HANDLE, 'handle']]) { o.visible = d.tool === n; if (o.visible) alignX(o, gR, gL); }
+  CABLE.visible = !!d.cable; if (d.cable) { const e = d.cableHand ? (d.cableHand === 'L' ? gL : gR) : d.tool === 'lat' ? mid : mid, a = cableGeo.attributes.position; a.setXYZ(0, ...d.cable); a.setXYZ(1, e.x, e.y, e.z); a.needsUpdate = true; cableGeo.computeBoundingSphere(); }
+  if (d.levers) for (const L of d.obj.userData.levers || []) updLever(L, L.s > 0 ? gL : gR);
+  if (d.upd) d.upd(d.obj, d);
   SLED.visible = d.tool === 'sled'; if (SLED.visible) { J.toeL.getWorldPosition(V); J.toeR.getWorldPosition(V2); SLED.position.copy(V).add(V2).multiplyScalar(.5); SLED.rotation.x = -50 * D2R; SLED.position.add(new Vector3(0, -.64, .77).multiplyScalar(.11)); }
   const [az0, h, dist, ty] = d.cam, az = kind === 'map' && d.view === 'back' ? 180 : az0;
   cam.position.set(Math.sin(az * D2R) * dist, h + .25, Math.cos(az * D2R) * dist); cam.lookAt(0, ty, 0); cam.updateProjectionMatrix();
@@ -336,9 +475,9 @@ function drawCanvas(cv, ph) {
   const src = renderTo(w, h, kOf(cv), ph, hl, cv.dataset.view, cv.dataset.n !== undefined ? musclesFor(cv.dataset.n, cv.dataset.mu) : null);
   const x = cv.getContext('2d'); x.clearRect(0, 0, w, h); x.drawImage(src, 0, 0); return true;
 }
-const thumbKey = (n, mu) => kindOf(n, mu) + JSON.stringify(musclesFor(n, mu));
+const thumbKey = (n, mu, k) => (k || kindOf(n, mu)) + JSON.stringify(musclesFor(n, mu));
 function thumb(img) {
-  const k = kOf(img), mm = musclesFor(img.dataset.n, img.dataset.mu), key = thumbKey(img.dataset.n, img.dataset.mu);
+  const k = kOf(img), mm = musclesFor(img.dataset.n, img.dataset.mu), key = thumbKey(img.dataset.n, img.dataset.mu, k);
   if (!thumbs[key]) { renderTo(192, 192, k, K[k]?.thumbPh ?? .5, null, null, mm); thumbs[key] = R.domElement.toDataURL('image/png'); }
   img.src = thumbs[key];
 }
@@ -367,5 +506,5 @@ function musclesFor(n, mu) {
   const d = K[kindOf(n, mu)]; if (d.m.length) return { m: d.m, s: d.s || [] };
   const g = MU_GROUP.find(([re]) => re.test(nrm(mu))); return { m: g ? g[1] : ['abs'], s: [] };
 }
-const F = window.Forja3D = { kindOf, LABEL, muscles: musclesFor, kinds: Object.keys(K), ok: false, thumbSrc: (n, mu) => thumbs[thumbKey(n, mu)] || '' };
+const F = window.Forja3D = { kindOf, LABEL, muscles: musclesFor, kinds: Object.keys(K), ok: false, thumbSrc: (n, mu, k) => thumbs[thumbKey(n, mu, k)] || '' };
 try { init(); F.ok = true; for (const k in J) J[k].name = k; F._dbg = { K, J, body, pose, DB, GRIP, CARRY }; F.render = (cv, ph) => drawCanvas(cv, ph); F.paintNow = () => { document.querySelectorAll('img.fx3i:not([src])').forEach(thumb); paint(performance.now()); }; requestAnimationFrame(loop); } catch (e) { F.err = String(e); }

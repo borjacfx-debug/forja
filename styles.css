@@ -200,3 +200,4 @@ body{padding-bottom:calc(90px + var(--safe-b))}
 .sheet::before{content:"";display:block;width:40px;height:5px;border-radius:3px;background:var(--line);margin:-4px auto 8px}
 @media (prefers-reduced-motion:reduce){#view.enter>*,#view.enter .ring svg circle+circle,.flame .f1,.flame .f2,.streak.due .flame,.sets tr.justdone .chk{animation:none}}
 .sheet .sh h2{font-size:20px;text-transform:none;letter-spacing:-.01em;color:var(--ink)}
+.varchip{display:inline-block;margin:4px 0 2px;padding:2px 9px;border-radius:999px;background:rgba(255,106,61,.14);color:var(--fire);font-size:12px;font-weight:600}
