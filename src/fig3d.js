@@ -254,10 +254,10 @@ function anchorTo(what, side, target) {
 /* ---------- Tipos de ejercicio ----------
  m: músculos principales, s: secundarios, cam: [ángulo alrededor (0 = de frente, 180 = de espaldas), altura, distancia, mirar a y] */
 const SIT = [0, .59, 0, 0, 0, 0];
-let SH_FWD = 20;
+let SH_FWD = 20, RAISE_POUR = 120;
 const K = {
   pressH: { m: ['chest'], s: ['fdelt', 'tri'], tool: 'bar', scene: () => bench(), cam: [62, .95, 3, .55],
-    a: { root: [0, .6, -.1, -90, 0], sh: [-5, 72, 0], el: 95, hip: [-5, 10], kn: 85, hd: -4 }, b: { root: [0, .6, -.1, -90, 0], sh: [88, 12, 0], el: 5, hip: [-5, 10], kn: 85, hd: -4 } },
+    a: { root: [0, .6, -.1, -90, 0], sh: [-8, 55, 0], el: 92, hip: [-5, 10], kn: 85, hd: -4 }, b: { root: [0, .6, -.1, -90, 0], sh: [86, 24, 0], el: 6, hip: [-5, 10], kn: 85, hd: -4 } },
   pressI: { m: ['chest', 'fdelt'], s: ['tri'], tool: 'db', scene: () => grp(box(.3, .07, .72, M.pad, [0, .69, -.27], [35, 0, 0]), box(.3, .07, .36, M.pad, [0, .45, .2]), box(.06, .42, .06, M.dark, [0, .21, 0]), box(.5, .03, .6, M.dark, [0, .015, 0])), cam: [55, 1, 3.1, .8],
     a: { root: [0, .645, .08, -55, 0], sh: [10, 70, 0], el: 100, hip: [55, 10], kn: 80 }, b: { root: [0, .645, .08, -55, 0], sh: [92, 18, 0], el: 6, hip: [55, 10], kn: 80 } },
   pressO: { m: ['fdelt', 'sdelt'], s: ['tri', 'traps'], tool: 'db', dbRot: 50, shOrder: 'ZYX', scene: () => seat(), cam: [30, 1.1, 3.1, .95],
@@ -272,8 +272,9 @@ const K = {
     a: { sp: 12, sh: [8, 8, 0], el: 95, hip: [8, 6], kn: 12 }, b: { sp: 12, sh: [-6, 8, 0], el: 6, hip: [8, 6], kn: 12 }, anchor: ['an', 0, [0, .075, 0]] },
   tricepsOH: { m: ['tri'], tool: 'handle', cable: [0, .4, -.55], scene: () => tower(-.6, 1.8), cam: [-110, 1.15, 3.2, 1.05],
     a: { sp: 25, sh: [165, 10, 0], el: 140, hip: [20, 6], kn: 15, hipL: [40, 6], knL: 30 }, b: { sp: 25, sh: [165, 10, 0], el: 10, hip: [20, 6], kn: 15, hipL: [40, 6], knL: 30 }, anchor: ['an', 0, [0, .095, 0]] },
-  raise: { m: ['sdelt'], s: ['traps', 'fdelt'], tool: 'db', scene: () => grp(), cam: [15, 1.15, 3.2, 1.05],
-    a: { sh: [8, 8, 0], el: 15, hip: [0, 5] }, b: { sh: [8, 88, 0], el: 15, hip: [0, 5] }, anchor: ['an', 0, [0, .075, 0]] },
+  // de pie, brazo algo adelantado (plano del omóplato), codo un poco flexionado; al subir la mancuerna se inclina «como regando»
+  raise: { m: ['sdelt'], s: ['traps', 'fdelt'], tool: 'db', dbRot: [90, RAISE_POUR], scene: () => grp(), cam: [25, 1.15, 3.2, 1.05],
+    a: { sp: 4, sh: [0, 10, -25], el: 14, hip: [0, 5], hd: -4 }, b: { sp: 4, sh: [0, 86, -25], el: 18, hip: [0, 5], hd: -4 }, anchor: ['an', 0, [0, .075, 0]] },
   fly: { m: ['chest'], s: ['fdelt'], tool: 'grip', scene: () => grp(seat(), box(.08, 1.8, .08, M.dark, [.85, .9, -.1]), box(.08, 1.8, .08, M.dark, [-.85, .9, -.1])), cam: [22, 1.3, 3.2, 1],
     a: { root: SIT, sh: [80, 80, 0], el: 20, hip: [90, 12], kn: 90 }, b: { root: SIT, sh: [88, 8, 0], el: 15, hip: [90, 12], kn: 90 } },
   rear: { m: ['rdelt'], s: ['upb', 'traps'], tool: 'grip', scene: () => grp(box(.36, .07, .4, M.pad, [0, .42, 0]), box(.36, .5, .07, M.pad, [0, .95, .25], [8, 0, 0]), cyl(.03, .42, M.dark, [0, .21, 0]), box(.08, 1.8, .08, M.dark, [.85, .9, .3]), box(.08, 1.8, .08, M.dark, [-.85, .9, .3])), cam: [-160, 1.3, 3.2, 1],
@@ -315,7 +316,8 @@ const K = {
   plank: { m: ['obl'], s: ['abs', 'gmed'], scene: () => grp(box(1.9, .025, .8, M.pad, [0, .012, 0])), cam: [8, 1, 3.1, .35],
     a: { root: [0, .3, 0, 0, 0, 80], shR: [0, 85, 0], elR: 90, shL: [0, 10, 0], elL: 60, hip: [0, 2], kn: 2 }, b: { root: [0, .38, 0, 0, 0, 82], shR: [0, 85, 0], elR: 90, shL: [0, 10, 0], elL: 60, hip: [0, 2], kn: 2 }, anchor: ['el', 'R', [-.35, .04, 0]] },
   bike: { m: ['quad'], s: ['glute', 'calf', 'ham'], dur: 1.2, scene: () => grp(box(.26, .06, .3, M.pad, [0, .9, -.05]), cyl(.025, .9, M.dark, [0, .45, -.05]), box(.06, .7, .06, M.dark, [0, .72, .48], [-15, 0, 0]), box(.5, .04, .06, M.dark, [0, 1.1, .55]), cyl(.17, .05, M.dark, [0, .38, .22], [0, 0, 90]), box(.5, .03, 1, M.dark, [0, .015, .2])), cam: [75, 1.1, 3.2, .85],
-    a: { root: [0, 1.0, -.05, 35, 0], sp: 0, hd: -25, sh: [80, 10, 0], el: 30, hipL: [95, 6], knL: 110, hipR: [40, 6], knR: 45, an: 10 }, b: { root: [0, 1.0, -.05, 35, 0], hd: -25, sh: [80, 10, 0], el: 30, hipL: [40, 6], knL: 45, hipR: [95, 6], knR: 110, an: 10 } },
+    reach: { L: () => [.2, 1.14, .55], R: () => [-.2, 1.14, .55] },
+    a: { root: [0, 1.0, -.05, 28, 0], sp: 0, hd: -20, sh: [80, 10, 0], el: 30, hipL: [95, 6], knL: 110, hipR: [40, 6], knR: 45, an: 10 }, b: { root: [0, 1.0, -.05, 28, 0], hd: -20, sh: [80, 10, 0], el: 30, hipL: [40, 6], knL: 45, hipR: [95, 6], knR: 110, an: 10 } },
   map: { m: [], scene: () => grp(), cam: [0, 1, 3.9, .9], still: true,
     a: { sh: [2, 16, 0], el: 12, hip: [0, 5], hd: 0 }, b: { sh: [2, 16, 0], el: 12, hip: [0, 5] }, anchor: ['an', 0, [0, .075, 0]] },
 };
@@ -346,7 +348,7 @@ const deckScene = (front) => { // máquina de aperturas / pájaro (contactor)
 };
 function updDeck(o) {
   const { front, parts } = o.userData.deck;
-  for (const { sd, g, a1, a2 } of parts) { const G = gp(sd > 0 ? 'L' : 'R', new Vector3()); setBeam(g, T1.copy(G).setY(G.y - .09), T2.copy(G).setY(G.y + .09)); const top = G.clone().setY(G.y + .1), Qp = new Vector3(sd * .21, top.y, front ? .27 : -.08); setBeam(a1, top, Qp); setBeam(a2, Qp, new Vector3(sd * .21, 1.76, front ? .6 : -.42)); }
+  for (const { sd, g, a1, a2 } of parts) { const G = gp(sd > 0 ? 'L' : 'R', new Vector3()); setBeam(g, T1.copy(G).setY(G.y - .09), T2.copy(G).setY(G.y + .09)); const top = G.clone().setY(G.y + .1), Qp = new Vector3(sd * .21, top.y, front ? .6 : -.08); setBeam(a1, top, Qp); setBeam(a2, Qp, new Vector3(sd * .21, 1.76, front ? .6 : -.42)); }
 }
 const STAND = [0, .95, 0, 0, 0, 0];
 const LEAN = { root: [0, .95, 0, 42, 0], hip: [42, 7], kn: 12, an: 4, hd: -25 };
@@ -445,7 +447,7 @@ function pose(kind, ph, hl, mm) {
   body.updateMatrixWorld(true);
   for (const { mesh, g } of muscles) mesh.material = hl ? M.lv[Math.min(4, hl[g] || 0)] : mm.m.includes(g) ? M.prim : mm.s.includes(g) ? M.sec : M.mus;
   const cs = [].concat(d.carry || []); for (const c in CARRY) CARRY[c].visible = cs.includes(c);
-  DB.L.visible = d.tool === 'db' && d.dbSide !== 'R'; DB.R.visible = d.tool === 'db' || d.dbSide === 'R'; DB.L.rotation.y = DB.R.rotation.y = (d.dbRot || 0) * D2R;
+  DB.L.visible = d.tool === 'db' && d.dbSide !== 'R'; DB.R.visible = d.tool === 'db' || d.dbSide === 'R'; { const r = d.dbRot || 0, dr = Array.isArray(r) ? r[0] + (r[1] - r[0]) * t : r; DB.R.rotation.y = dr * D2R; DB.L.rotation.y = (180 - dr) * D2R; }
   GRIP.L.visible = d.tool === 'grip' || d.grip === 'L'; GRIP.R.visible = d.tool === 'grip' || d.grip === 'R';
   body.updateMatrixWorld(true);
   const gL = gp('L', new Vector3()), gR = gp('R', new Vector3()), mid = gL.clone().add(gR).multiplyScalar(.5);
