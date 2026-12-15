@@ -23,6 +23,9 @@ const fresh = () => ({
 });
 let S;
 try { S = Object.assign(fresh(), JSON.parse(localStorage.getItem(KEY) || 'null') || {}); } catch (e) { S = fresh(); }
+// El curl femoral (Pierna A) se hace tumbado: técnica adaptada (solo si sigue el texto antiguo de sentado)
+{ const T0 = 'Eje alineado con la rodilla, muslos y espalda fijados. Flexiona sin levantar la pelvis; vuelve en 2–3 s.', T1 = 'Tumbado boca abajo en la máquina: rodillas justo fuera del borde del banco, eje alineado con la rodilla y rodillo sobre los tobillos (por encima del talón). Cadera pegada al banco y agarra las empuñaduras. Flexiona sin despegar la pelvis ni arquear la lumbar; vuelve en 2–3 s.';
+  for (const it of [...(S.routines || []).flatMap(r => r.items || []), ...((S.active && S.active.items) || [])]) if (it.tech === T0) it.tech = T1; }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('No se pudo guardar (almacenamiento lleno o bloqueado)'); } };
 
 /* ===================== Utilidades ===================== */
@@ -1096,7 +1099,7 @@ VIEWS.ajustes = () => {
   <section class="card"><h3>Copia de seguridad</h3><p class="small mute">Tus datos se guardan solo en este móvil. Descarga una copia de vez en cuando.</p>
     <div class="grid2"><button data-a="export">Descargar copia</button><label class="btn" for="impF" style="cursor:pointer">Restaurar copia</label></div><input id="impF" type="file" accept="application/json,.json" hidden>
     <button class="ghost danger" style="width:100%;margin-top:10px" data-a="reset">Borrar todos los datos</button></section>
-  <p class="small mute" style="text-align:center">Forja <b>versión ${BETA ? "35 · prueba" : "35"}</b> · datos de alimentos de Open Food Facts (ODbL)</p>`;
+  <p class="small mute" style="text-align:center">Forja <b>versión ${BETA ? "36 · prueba" : "36"}</b> · datos de alimentos de Open Food Facts (ODbL)</p>`;
 };
 function suggest() {
   const p = S.profile, w = num(p.weight), bmr = 10 * w + 6.25 * num(p.height) - 5 * num(p.age) + (p.sex === 'h' ? 5 : -161);
