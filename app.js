@@ -97,7 +97,10 @@ function render() {
   document.querySelectorAll('#tabs a').forEach(a => a.classList.toggle('on', a.dataset.v === v));
   $('#view').innerHTML = VIEWS[v]();
   afterRender.forEach(f => f()); afterRender.length = 0;
-  if (v + cur !== lastView) { lastView = v + cur; const m = $('#view'); m.classList.remove('enter'); void m.offsetWidth; m.classList.add('enter'); countUp(m); }
+  try { window.Forja3D?.paintNow?.(); } catch (e) {} // dibujos al instante, sin parpadeo
+  const m = $('#view');
+  if (v + cur !== lastView) { lastView = v + cur; m.classList.remove('enter'); void m.offsetWidth; m.classList.add('enter'); countUp(m); clearTimeout(render.t); render.t = setTimeout(() => m.classList.remove('enter'), 700); }
+  else m.classList.remove('enter'); // al pulsar algo dentro de la misma pantalla no se repite la animación de entrada
 }
 let lastView = '';
 // Los números grandes suben de 0 a su valor al entrar en la pantalla
@@ -909,7 +912,7 @@ function exHistSheet(id) {
 }
 
 /* ===================== Figuras 3D: ficha del ejercicio y mapa de músculos ===================== */
-const exThumb = id => { const x = exOf(id); return `<button class="exthumb" data-a="exInfo" data-id="${esc(id)}" aria-label="Ver ${esc(x.name)}"><img class="fx3i" alt="" data-n="${esc(x.name)}" data-mu="${esc(x.muscle)}"></button>`; };
+const exThumb = id => { const x = exOf(id); return `<button class="exthumb" data-a="exInfo" data-id="${esc(id)}" aria-label="Ver ${esc(x.name)}"><img class="fx3i" alt="" data-n="${esc(x.name)}" data-mu="${esc(x.muscle)}"${(src => src ? ` src="${src}"` : '')(window.Forja3D?.thumbSrc?.(x.name, x.muscle))}></button>`; };
 const musOf = id => { const x = exOf(id); return window.Forja3D ? window.Forja3D.muscles(x.name, x.muscle) : { m: [], s: [] }; };
 const MLABEL = () => window.Forja3D?.LABEL || {};
 // Series por músculo (principal = 1, secundario = ½)
@@ -1082,7 +1085,7 @@ VIEWS.ajustes = () => {
   <section class="card"><h3>Copia de seguridad</h3><p class="small mute">Tus datos se guardan solo en este móvil. Descarga una copia de vez en cuando.</p>
     <div class="grid2"><button data-a="export">Descargar copia</button><label class="btn" for="impF" style="cursor:pointer">Restaurar copia</label></div><input id="impF" type="file" accept="application/json,.json" hidden>
     <button class="ghost danger" style="width:100%;margin-top:10px" data-a="reset">Borrar todos los datos</button></section>
-  <p class="small mute" style="text-align:center">Forja <b>versión ${BETA ? "33 · prueba" : "33"}</b> · datos de alimentos de Open Food Facts (ODbL)</p>`;
+  <p class="small mute" style="text-align:center">Forja <b>versión ${BETA ? "34 · prueba" : "34"}</b> · datos de alimentos de Open Food Facts (ODbL)</p>`;
 };
 function suggest() {
   const p = S.profile, w = num(p.weight), bmr = 10 * w + 6.25 * num(p.height) - 5 * num(p.age) + (p.sex === 'h' ? 5 : -161);

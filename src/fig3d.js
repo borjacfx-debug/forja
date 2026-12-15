@@ -336,8 +336,9 @@ function drawCanvas(cv, ph) {
   const src = renderTo(w, h, kOf(cv), ph, hl, cv.dataset.view, cv.dataset.n !== undefined ? musclesFor(cv.dataset.n, cv.dataset.mu) : null);
   const x = cv.getContext('2d'); x.clearRect(0, 0, w, h); x.drawImage(src, 0, 0); return true;
 }
+const thumbKey = (n, mu) => kindOf(n, mu) + JSON.stringify(musclesFor(n, mu));
 function thumb(img) {
-  const k = kOf(img), mm = musclesFor(img.dataset.n, img.dataset.mu), key = k + JSON.stringify(mm);
+  const k = kOf(img), mm = musclesFor(img.dataset.n, img.dataset.mu), key = thumbKey(img.dataset.n, img.dataset.mu);
   if (!thumbs[key]) { renderTo(192, 192, k, K[k]?.thumbPh ?? .5, null, null, mm); thumbs[key] = R.domElement.toDataURL('image/png'); }
   img.src = thumbs[key];
 }
@@ -346,7 +347,9 @@ function loop(t) {
   requestAnimationFrame(loop);
   if (document.hidden) return;
   document.querySelectorAll('img.fx3i:not([src])').forEach(thumb);
-  if (t - last < 33) return; last = t;
+  if (t - last < 33) return; last = t; paint(t);
+}
+function paint(t) {
   document.querySelectorAll('canvas.fx3').forEach(cv => {
     if (io && !cv._obs) { io.observe(cv); cv._obs = 1; live.add(cv); }
     const still = reduce.matches || cv.dataset.still !== undefined || (K[kOf(cv)] || {}).still;
@@ -364,5 +367,5 @@ function musclesFor(n, mu) {
   const d = K[kindOf(n, mu)]; if (d.m.length) return { m: d.m, s: d.s || [] };
   const g = MU_GROUP.find(([re]) => re.test(nrm(mu))); return { m: g ? g[1] : ['abs'], s: [] };
 }
-const F = window.Forja3D = { kindOf, LABEL, muscles: musclesFor, kinds: Object.keys(K), ok: false };
-try { init(); F.ok = true; for (const k in J) J[k].name = k; F._dbg = { K, J, body, pose, DB, GRIP, CARRY }; F.render = (cv, ph) => drawCanvas(cv, ph); requestAnimationFrame(loop); } catch (e) { F.err = String(e); }
+const F = window.Forja3D = { kindOf, LABEL, muscles: musclesFor, kinds: Object.keys(K), ok: false, thumbSrc: (n, mu) => thumbs[thumbKey(n, mu)] || '' };
+try { init(); F.ok = true; for (const k in J) J[k].name = k; F._dbg = { K, J, body, pose, DB, GRIP, CARRY }; F.render = (cv, ph) => drawCanvas(cv, ph); F.paintNow = () => { document.querySelectorAll('img.fx3i:not([src])').forEach(thumb); paint(performance.now()); }; requestAnimationFrame(loop); } catch (e) { F.err = String(e); }
