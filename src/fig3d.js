@@ -254,13 +254,14 @@ function anchorTo(what, side, target) {
 /* ---------- Tipos de ejercicio ----------
  m: músculos principales, s: secundarios, cam: [ángulo alrededor (0 = de frente, 180 = de espaldas), altura, distancia, mirar a y] */
 const SIT = [0, .59, 0, 0, 0, 0];
+let SH_FWD = 20;
 const K = {
   pressH: { m: ['chest'], s: ['fdelt', 'tri'], tool: 'bar', scene: () => bench(), cam: [62, .95, 3, .55],
     a: { root: [0, .6, -.1, -90, 0], sh: [-5, 72, 0], el: 95, hip: [-5, 10], kn: 85, hd: -4 }, b: { root: [0, .6, -.1, -90, 0], sh: [88, 12, 0], el: 5, hip: [-5, 10], kn: 85, hd: -4 } },
   pressI: { m: ['chest', 'fdelt'], s: ['tri'], tool: 'db', scene: () => grp(box(.3, .07, .72, M.pad, [0, .69, -.27], [35, 0, 0]), box(.3, .07, .36, M.pad, [0, .45, .2]), box(.06, .42, .06, M.dark, [0, .21, 0]), box(.5, .03, .6, M.dark, [0, .015, 0])), cam: [55, 1, 3.1, .8],
     a: { root: [0, .645, .08, -55, 0], sh: [10, 70, 0], el: 100, hip: [55, 10], kn: 80 }, b: { root: [0, .645, .08, -55, 0], sh: [92, 18, 0], el: 6, hip: [55, 10], kn: 80 } },
-  pressO: { m: ['fdelt', 'sdelt'], s: ['tri', 'traps'], tool: 'db', scene: () => seat(), cam: [30, 1.1, 3.1, .95],
-    a: { root: SIT, sh: [10, 85, 0], el: 125, hip: [88, 10], kn: 88 }, b: { root: SIT, sh: [12, 168, 0], el: 10, hip: [88, 10], kn: 88 } },
+  pressO: { m: ['fdelt', 'sdelt'], s: ['tri', 'traps'], tool: 'db', dbRot: 50, shOrder: 'ZYX', scene: () => seat(), cam: [30, 1.1, 3.1, .95],
+    a: { root: SIT, sh: [SH_FWD, 70, 90], el: 100, hip: [88, 10], kn: 88 }, b: { root: SIT, sh: [SH_FWD, 160, 90], el: 12, hip: [88, 10], kn: 88 } },
   pull: { m: ['lats'], s: ['bic', 'upb', 'rdelt'], tool: 'handle', cable: [0, 2.15, .05], scene: () => grp(seat(.42, false), tower(.55, 2.3), box(.08, .08, .55, M.dark, [0, 2.22, .3]), box(.36, .08, .12, M.pad, [0, .77, .22])), cam: [-150, 1.25, 3.3, 1.05],
     a: { root: [0, .59, 0, -8, 0], sh: [172, 28, 0], el: 8, hip: [95, 10], kn: 95 }, b: { root: [0, .59, 0, -14, 0], sh: [40, 62, 0], el: 120, hip: [95, 10], kn: 95, hd: -8 } },
   row: { m: ['upb', 'lats'], s: ['bic', 'rdelt'], tool: 'grip', scene: () => grp(seat(.42, false), box(.32, .5, .08, M.pad, [0, .98, .3], [8, 0, 0]), box(.06, .9, .06, M.dark, [0, .5, .4]), box(.6, .03, .7, M.dark, [0, .015, .15])), cam: [-135, 1.2, 3.1, .85],
@@ -437,6 +438,7 @@ function pose(kind, ph, hl, mm) {
   const d = K[kind] || K.gen; mm = mm || { m: d.m, s: d.s || [] };
   if (!d.obj) { d.obj = d.scene(); scene.add(d.obj); }
   if (curScene !== d.obj) { if (curScene) curScene.visible = false; d.obj.visible = true; curScene = d.obj; }
+  J.shL.rotation.order = J.shR.rotation.order = d.shOrder || 'XYZ'; // ZYX: separar el brazo, girarlo sobre su eje y luego adelantarlo
   const t = easeT(ph), P = lerpP(d.a, d.b, t); apply(P);
   if (d.anchor) anchorTo(...d.anchor);
   if (d.reach) { body.updateMatrixWorld(true); for (const sd in d.reach) reach(sd, d.reach[sd](t), P); }
@@ -507,4 +509,4 @@ function musclesFor(n, mu) {
   const g = MU_GROUP.find(([re]) => re.test(nrm(mu))); return { m: g ? g[1] : ['abs'], s: [] };
 }
 const F = window.Forja3D = { kindOf, LABEL, muscles: musclesFor, kinds: Object.keys(K), ok: false, thumbSrc: (n, mu, k) => thumbs[thumbKey(n, mu, k)] || '' };
-try { init(); F.ok = true; for (const k in J) J[k].name = k; F._dbg = { K, J, body, pose, DB, GRIP, CARRY }; F.render = (cv, ph) => drawCanvas(cv, ph); F.paintNow = () => { document.querySelectorAll('img.fx3i:not([src])').forEach(thumb); paint(performance.now()); }; requestAnimationFrame(loop); } catch (e) { F.err = String(e); }
+try { init(); F.ok = true; for (const k in J) J[k].name = k; F._dbg = { K, J, body, pose, DB, GRIP, CARRY, set fwd(v) { K.pressO.a.sh[0] = K.pressO.b.sh[0] = v; } }; F.render = (cv, ph) => drawCanvas(cv, ph); F.paintNow = () => { document.querySelectorAll('img.fx3i:not([src])').forEach(thumb); paint(performance.now()); }; requestAnimationFrame(loop); } catch (e) { F.err = String(e); }
