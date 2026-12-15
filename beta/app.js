@@ -71,7 +71,17 @@ const routineFor = k => S.routines.find(r => r.id === S.routineWeek[dateOf(k).ge
 const exOf = id => S.exercises.find(e => e.id === id) || { name: '(ejercicio borrado)', muscle: '' };
 const workoutsOn = k => S.workouts.filter(w => w.date === k);
 const e1rm = (w, r) => r > 0 ? w * (1 + r / 30) : 0;
-function lastSetsOf(exId, skipId) {
+// Ejercicios que se alternan de máquina cada semana (mismas series, reps, RIR, descanso y técnica; solo cambia la máquina)
+const VARIANTS = { 'p-remo-apoyo': [{ k: 'row', t: 'Máquina de discos con apoyo de pecho' }, { k: 'rowT', t: 'Remo en T con apoyo de pecho' }] };
+const weekNo = k => Math.floor(Math.round((dateOf(k) - new Date(2024, 0, 1)) / 864e5) / 7); // semanas de lunes a domingo (el 1-1-2024 fue lunes)
+const variantOf = (id, k = cur) => { const v = VARIANTS[id]; return v ? v[((weekNo(k) % v.length) + v.length) % v.length] : null; };
+function lastSetsOf(exId, skipId, date) {
+  const want = date && variantOf(exId, date); // si se alterna, primero la última vez en la misma máquina
+  if (want) for (let i = S.workouts.length - 1; i >= 0; i--) {
+    const w = S.workouts[i]; if (w.id === skipId || variantOf(exId, w.date).k !== want.k) continue;
+    const it = w.items.find(x => x.exId === exId);
+    if (it && it.sets.some(s => s.done && !s.wu)) return it.sets.filter(s => s.done && !s.wu);
+  }
   for (let i = S.workouts.length - 1; i >= 0; i--) {
     const w = S.workouts[i]; if (w.id === skipId) continue;
     const it = w.items.find(x => x.exId === exId);
@@ -553,7 +563,7 @@ function workoutView() {
     <div class="wkbar"><i style="width:${total ? Math.round(sets / total * 100) : 0}%"></i></div></div>
   ${S.showProg === false ? '' : PROG_HTML}
   ${A.note ? `<details class="card small"><summary style="cursor:pointer"><b>Notas de la sesión</b></summary><p style="margin:6px 0 0;white-space:pre-line">${esc(A.note)}</p></details>` : ''}
-  ${A.items.map((it, e) => { const prev = lastSetsOf(it.exId, A.id); return `<section class="card ex"><div class="row">${exThumb(it.exId)}<div class="grow"><h3 data-a="exInfo" data-id="${it.exId}">${esc(exOf(it.exId).name)}</h3><div class="mute small">${it.reps ? 'Objetivo ' + esc(it.reps) + ' reps · ' : ''}${it.rir ? 'RIR ' + esc(it.rir) + ' · ' : ''}descanso ${restTxt(it.rest || 90)}</div>${progHint(it, prev)}</div><button class="ghost icon" data-a="exMenu" data-e="${e}" aria-label="Opciones">⋯</button></div>
+  ${A.items.map((it, e) => { const prev = lastSetsOf(it.exId, A.id, A.date); return `<section class="card ex"><div class="row">${exThumb(it.exId, A.date)}<div class="grow"><h3 data-a="exInfo" data-id="${it.exId}">${esc(exOf(it.exId).name)}</h3>${(v => v ? `<div class="varchip">Esta semana: ${esc(v.t)}</div>` : '')(variantOf(it.exId, A.date))}<div class="mute small">${it.reps ? 'Objetivo ' + esc(it.reps) + ' reps · ' : ''}${it.rir ? 'RIR ' + esc(it.rir) + ' · ' : ''}descanso ${restTxt(it.rest || 90)}</div>${progHint(it, prev)}</div><button class="ghost icon" data-a="exMenu" data-e="${e}" aria-label="Opciones">⋯</button></div>
     ${it.tech ? `<details class="small" style="margin-top:4px"><summary style="cursor:pointer;color:var(--mute)">Técnica</summary><p style="margin:6px 0 0">${esc(it.tech)}</p></details>` : ''}
     ${(n => n ? `<p class="small mute" style="margin:6px 0 0">${n === 1 ? 'C1 es de aproximación: no cuenta' : [...Array(n)].map((_, j) => 'C' + (j + 1)).join(', ').replace(/, (C\d)$/, ' y $1') + ' son de aproximación: no cuentan'} como series.</p>` : '')(it.sets.filter(x => x.wu).length)}
     <table class="sets"><thead><tr><th>Serie</th><th>Anterior</th><th>kg</th><th>Reps</th><th></th></tr></thead><tbody>
@@ -912,7 +922,7 @@ function exHistSheet(id) {
 }
 
 /* ===================== Figuras 3D: ficha del ejercicio y mapa de músculos ===================== */
-const exThumb = id => { const x = exOf(id); return `<button class="exthumb" data-a="exInfo" data-id="${esc(id)}" aria-label="Ver ${esc(x.name)}"><img class="fx3i" alt="" data-n="${esc(x.name)}" data-mu="${esc(x.muscle)}"${(src => src ? ` src="${src}"` : '')(window.Forja3D?.thumbSrc?.(x.name, x.muscle))}></button>`; };
+const exThumb = (id, k) => { const x = exOf(id), v = variantOf(id, k || cur), dk = v ? ` data-k="${v.k}"` : ''; return `<button class="exthumb" data-a="exInfo" data-id="${esc(id)}" aria-label="Ver ${esc(x.name)}"><img class="fx3i" alt="" data-n="${esc(x.name)}" data-mu="${esc(x.muscle)}"${dk}${(src => src ? ` src="${src}"` : '')(window.Forja3D?.thumbSrc?.(x.name, x.muscle, v && v.k))}></button>`; };
 const musOf = id => { const x = exOf(id); return window.Forja3D ? window.Forja3D.muscles(x.name, x.muscle) : { m: [], s: [] }; };
 const MLABEL = () => window.Forja3D?.LABEL || {};
 // Series por músculo (principal = 1, secundario = ½)
@@ -933,6 +943,7 @@ function exInfoSheet(id) {
   const x = exOf(id), mm = musOf(id), L = MLABEL();
   const it = S.active?.items.find(i => i.exId === id) || S.routines.flatMap(r => r.items).find(i => i.exId === id && i.tech);
   const tech = it?.tech || x.tech || '';
+  const vk = (v => v ? ` data-k="${v.k}"` : '')(variantOf(id));
   const ses = S.workouts.filter(w => w.items.some(i => i.exId === id && effOf(i).length)).sort((a, b) => b.start - a.start);
   const all = ses.flatMap(w => w.items.filter(i => i.exId === id).flatMap(effOf));
   const rec = all.length ? { w: bestOf(all), rm: all.reduce((a, s) => Math.max(a, e1rm(num(s.w), num(s.r))), 0), vol: all.reduce((a, s) => Math.max(a, num(s.w) * num(s.r)), 0), reps: all.reduce((a, s) => Math.max(a, num(s.r)), 0) } : null;
@@ -943,12 +954,12 @@ function exInfoSheet(id) {
       <text x="4" y="12" class="lbl">${kgTxt(hi)} kg</text><text x="4" y="${H - 2}" class="lbl">${kgTxt(lo)} kg · ${fmtDate(pts[0].d)} → ${fmtDate(pts.at(-1).d)}</text></svg>`; })() : '<p class="small mute">La gráfica aparece cuando lo hayas hecho al menos 2 veces.</p>';
   const lab = a => a.map(g => esc(L[g] || g)).join(', ') || '—';
   const tabs = {
-    res: `<canvas class="fx3 bigfig" data-n="${esc(x.name)}" data-mu="${esc(x.muscle)}"></canvas>
+    res: `<canvas class="fx3 bigfig" data-n="${esc(x.name)}" data-mu="${esc(x.muscle)}"${vk}></canvas>${VARIANTS[id] ? `<p class="small mute" style="margin:6px 0 0">Se alterna cada semana: ${VARIANTS[id].map(v => esc(v.t)).join(' / ')}. Esta semana: <b>${esc(variantOf(id).t)}</b>.</p>` : ''}
       <p style="margin:10px 0 2px"><b>Principal:</b> ${lab(mm.m)}</p><p class="mute" style="margin:0 0 12px"><b>Secundario:</b> ${lab(mm.s)}</p>
       <h3>Mejor peso por sesión</h3>${chart}
       <h3 style="margin-top:14px">Récords</h3>${rec ? `<div class="recs"><div><span>Mayor peso</span><b>${kgTxt(rec.w.w)} kg × ${rec.w.r}</b></div><div><span>1RM estimado</span><b>${kgTxt(rec.rm)} kg</b></div><div><span>Mejor serie (kg × reps)</span><b>${r0(rec.vol)} kg</b></div><div><span>Más reps</span><b>${rec.reps}</b></div></div>` : '<p class="small mute">Aún no hay series registradas.</p>'}`,
-    his: ses.length ? `<ul class="list">${ses.slice(0, 30).map(w => `<li><div class="t"><b>${esc(w.name)} · ${esc(fmtDate(w.date))}</b><span>${setsTxt(w.items.filter(i => i.exId === id).flatMap(effOf))}</span></div></li>`).join('')}</ul><button style="width:100%;margin-top:8px" data-a="exHist" data-id="${esc(id)}">Ver semana a semana</button>` : '<p class="empty">Todavía no lo has hecho.</p>',
-    tec: `<canvas class="fx3 bigfig" data-n="${esc(x.name)}" data-mu="${esc(x.muscle)}"></canvas>${tech ? `<p style="white-space:pre-line;margin:12px 0 0">${esc(tech)}</p>` : '<p class="small mute">No hay técnica apuntada para este ejercicio.</p>'}`,
+    his: ses.length ? `<ul class="list">${ses.slice(0, 30).map(w => `<li><div class="t"><b>${esc(w.name)} · ${esc(fmtDate(w.date))}${VARIANTS[id] ? ' · ' + esc(variantOf(id, w.date).t.split(' con ')[0]) : ''}</b><span>${setsTxt(w.items.filter(i => i.exId === id).flatMap(effOf))}</span></div></li>`).join('')}</ul><button style="width:100%;margin-top:8px" data-a="exHist" data-id="${esc(id)}">Ver semana a semana</button>` : '<p class="empty">Todavía no lo has hecho.</p>',
+    tec: `<canvas class="fx3 bigfig" data-n="${esc(x.name)}" data-mu="${esc(x.muscle)}"${vk}></canvas>${tech ? `<p style="white-space:pre-line;margin:12px 0 0">${esc(tech)}</p>` : '<p class="small mute">No hay técnica apuntada para este ejercicio.</p>'}`,
   };
   sheet(x.name, `<div class="seg tabs3" role="tablist">${[['res', 'Resumen'], ['his', 'Historial'], ['tec', 'Indicaciones']].map(([k, n], i) => `<button role="tab" data-t="${k}" class="${i ? '' : 'on'}">${n}</button>`).join('')}</div><div class="tabbody">${tabs.res}</div>`, b => {
     b.querySelectorAll('[data-t]').forEach(t => t.addEventListener('click', () => { b.querySelectorAll('[data-t]').forEach(u => u.classList.toggle('on', u === t)); $('.tabbody', b).innerHTML = tabs[t.dataset.t]; }));
@@ -1085,7 +1096,7 @@ VIEWS.ajustes = () => {
   <section class="card"><h3>Copia de seguridad</h3><p class="small mute">Tus datos se guardan solo en este móvil. Descarga una copia de vez en cuando.</p>
     <div class="grid2"><button data-a="export">Descargar copia</button><label class="btn" for="impF" style="cursor:pointer">Restaurar copia</label></div><input id="impF" type="file" accept="application/json,.json" hidden>
     <button class="ghost danger" style="width:100%;margin-top:10px" data-a="reset">Borrar todos los datos</button></section>
-  <p class="small mute" style="text-align:center">Forja <b>versión ${BETA ? "34 · prueba" : "34"}</b> · datos de alimentos de Open Food Facts (ODbL)</p>`;
+  <p class="small mute" style="text-align:center">Forja <b>versión ${BETA ? "35 · prueba" : "35"}</b> · datos de alimentos de Open Food Facts (ODbL)</p>`;
 };
 function suggest() {
   const p = S.profile, w = num(p.weight), bmr = 10 * w + 6.25 * num(p.height) - 5 * num(p.age) + (p.sex === 'h' ? 5 : -161);
@@ -1192,7 +1203,7 @@ const ACT = {
   applyPlan: b => { const p = S.plans.find(x => x.id === b.dataset.id); S.planWeek[dateOf(cur).getDay()] = p.id; save(); toast(`“${p.name}” asignado a los ${DOW[dateOf(cur).getDay()].toLowerCase()}`); render(); },
   delPlan: b => { S.plans = S.plans.filter(x => x.id !== b.dataset.id); Object.keys(S.planWeek).forEach(k => { if (S.planWeek[k] === b.dataset.id) delete S.planWeek[k]; }); save(); render(); },
   startWk: b => startWorkout(b.dataset.id),
-  doneSet: b => { const it = S.active.items[+b.dataset.e], k = +b.dataset.s, s = it.sets[k], prevAll = lastSetsOf(it.exId, S.active.id), I = setInfo(it, k, prevAll);
+  doneSet: b => { const it = S.active.items[+b.dataset.e], k = +b.dataset.s, s = it.sets[k], prevAll = lastSetsOf(it.exId, S.active.id, S.active.date), I = setInfo(it, k, prevAll);
     const before = s.wu ? null : it.sets.slice(0, k).filter(x => !x.wu).pop(), hasPrev = !s.wu && !!prevAll[k - it.sets.filter(x => x.wu).length];
     if (!s.done) { if (s.w === '') s.w = I.wPh || (before ? before.w : ''); if (s.r === '' && !hasPrev && before) s.r = before.r; if (s.r === '') s.r = I.rPh; if (s.w === '') s.w = '0'; }
     audioUnlock(); s.done = !s.done; save(); render(); if (s.done) $(`[data-a=doneSet][data-e="${b.dataset.e}"][data-s="${k}"]`)?.closest('tr')?.classList.add('justdone'); nextTxt = s.done ? nextUp(+b.dataset.e) : ''; if (s.done) startRest(s.wu ? wuRest(it, k) : (it.rest || 90)); },
@@ -1274,7 +1285,7 @@ document.addEventListener('input', e => {
   const t = e.target, i = t.dataset.i;
   if (i === 'set') { const e = +t.dataset.e, it = S.active.items[e]; it.sets[+t.dataset.s][t.dataset.k] = t.value.replace(',', '.'); save();
     // al escribir el peso de trabajo, actualiza al momento el peso sugerido de las aproximaciones
-    if (t.dataset.k === 'w' && it.sets[+t.dataset.s] === it.sets.find(x => !x.wu)) { const prev = lastSetsOf(it.exId, S.active.id);
+    if (t.dataset.k === 'w' && it.sets[+t.dataset.s] === it.sets.find(x => !x.wu)) { const prev = lastSetsOf(it.exId, S.active.id, S.active.date);
       it.sets.forEach((x, k) => { if (!x.wu) return; const el = document.querySelector(`[data-i="set"][data-e="${e}"][data-s="${k}"][data-k="w"]`); if (el) el.placeholder = setInfo(it, k, prev).wPh; }); } }
   else if (i === 'rcg') { rc.items[+t.dataset.n].g = num(t.value); }
   else if (i === 'rt') { rtDraft.items[+t.dataset.n][t.dataset.k] = t.dataset.k === 'reps' ? t.value : num(t.value); }
