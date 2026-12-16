@@ -9,6 +9,7 @@ const SEED = window.FORJA_SEED;
 const MEALS = [['desayuno','Desayuno'],['comida','Comida'],['merienda','Merienda'],['cena','Cena'],['snacks','Snacks']];
 const DOW = ['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado'];
 const DOW_S = ['D','L','M','X','J','V','S'];
+const APPV = '44';
 const ACT_TYPES = ['Carrera','Caminata','Bici','Fuerza','Natación','HIIT','Senderismo','Otro'];
 
 const fresh = () => ({
@@ -1115,7 +1116,8 @@ VIEWS.ajustes = () => {
   <section class="card"><h3>Copia de seguridad</h3><p class="small mute">Tus datos se guardan solo en este móvil. Descarga una copia de vez en cuando.</p>
     <div class="grid2"><button data-a="export">Descargar copia</button><label class="btn" for="impF" style="cursor:pointer">Restaurar copia</label></div><input id="impF" type="file" accept="application/json,.json" hidden>
     <button class="ghost danger" style="width:100%;margin-top:10px" data-a="reset">Borrar todos los datos</button></section>
-  <p class="small mute" style="text-align:center">Forja <b>versión ${BETA ? "43 · prueba" : "43"}</b> · datos de alimentos de Open Food Facts (ODbL)</p>`;
+  <p class="small mute" style="text-align:center">Forja <b>versión ${BETA ? APPV + " · prueba" : APPV}</b> · datos de alimentos de Open Food Facts (ODbL)</p>
+  <button class="btn ghost" style="display:block;margin:6px auto 0" data-a="checkUpd">Buscar actualización</button>`;
 };
 function suggest() {
   const p = S.profile, w = num(p.weight), bmr = 10 * w + 6.25 * num(p.height) - 5 * num(p.age) + (p.sex === 'h' ? 5 : -161);
@@ -1198,6 +1200,7 @@ afterRenderHook('ajustes', () => {
 
 /* ===================== Acciones ===================== */
 const ACT = {
+  checkUpd: () => checkUpdate(true),
   go: b => { location.hash = b.dataset.h; },
   close: () => closeSheet(),
   day: b => { cur = addDays(cur, +b.dataset.n); render(); },
@@ -1336,6 +1339,21 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   let reloaded = false, hadCtl = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (!hadCtl || reloaded) { hadCtl = true; return; } reloaded = true; location.reload(); });
 }
+// Comprueba en el servidor si hay versión nueva (saltándose cachés) y, si la hay, borra la caché de la app y recarga. Los datos no se tocan.
+async function checkUpdate(manual) {
+  try {
+    const t = await (await fetch('app.js?_v=' + Date.now(), { cache: 'no-store' })).text(), m = t.match(/const APPV = '(\d+)'/);
+    if (m && +m[1] > +APPV) {
+      const last = +sessionStorage.getItem('forja.upd') || 0; if (!manual && Date.now() - last < 3e5) return; sessionStorage.setItem('forja.upd', Date.now());
+      toast('Actualizando a la versión ' + m[1] + '…');
+      try { const reg = await navigator.serviceWorker?.getRegistration(); await reg?.update(); } catch (e) {}
+      try { const ks = await caches.keys(); await Promise.all(ks.filter(k => k.startsWith(BETA ? 'forja-beta-' : 'forja-v')).map(k => caches.delete(k))); } catch (e) {}
+      setTimeout(() => location.reload(), 700);
+    } else if (manual) toast('Ya tienes la última versión (' + APPV + ')');
+  } catch (e) { if (manual) toast('Sin conexión: no se pudo comprobar'); }
+}
+setTimeout(() => checkUpdate(false), 2500);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(false); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && cur !== todayKey() && viewName() === 'hoy') { cur = todayKey(); render(); } });
 syncWarmups(); render(); resumeRest(); pushCheck().then(() => remindSync());
 }
