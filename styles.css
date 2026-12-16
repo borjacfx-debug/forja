@@ -201,3 +201,9 @@ body{padding-bottom:calc(90px + var(--safe-b))}
 @media (prefers-reduced-motion:reduce){#view.enter>*,#view.enter .ring svg circle+circle,.flame .f1,.flame .f2,.streak.due .flame,.sets tr.justdone .chk{animation:none}}
 .sheet .sh h2{font-size:20px;text-transform:none;letter-spacing:-.01em;color:var(--ink)}
 .varchip{display:inline-block;margin:4px 0 2px;padding:2px 9px;border-radius:999px;background:rgba(255,106,61,.14);color:var(--fire);font-size:12px;font-weight:600}
+
+/* U (por lado) / S (sumado): cómo cuentas el peso de cada ejercicio */
+.wmrow{display:flex;gap:4px;align-items:center;margin:6px 0 2px;flex-wrap:nowrap}
+.wmrow .wm{min-height:32px;padding:0 8px;font-size:12px;border-radius:10px;color:var(--mute);white-space:nowrap}
+.wmrow .wm b{margin-right:4px}
+.wmrow .wm.on{background:var(--fire);border-color:var(--fire);color:#fff}
