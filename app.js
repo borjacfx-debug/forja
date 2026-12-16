@@ -9,7 +9,7 @@ const SEED = window.FORJA_SEED;
 const MEALS = [['desayuno','Desayuno'],['comida','Comida'],['merienda','Merienda'],['cena','Cena'],['snacks','Snacks']];
 const DOW = ['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado'];
 const DOW_S = ['D','L','M','X','J','V','S'];
-const APPV = '48';
+const APPV = '49';
 const ACT_TYPES = ['Carrera','Caminata','Bici','Fuerza','Natación','HIIT','Senderismo','Otro'];
 
 const fresh = () => ({
@@ -91,7 +91,7 @@ const e1rm = (w, r) => r > 0 ? w * (1 + r / 30) : 0;
 // (el remo con apoyo ya no se alterna: Torso A = máquina de discos; Torso B = remo en T, que sustituye al remo en polea)
 const VARIANTS = {};
 // Máquina de tu gimnasio para cada ejercicio (se ve en el entreno)
-const MACHINE = { 'jalon': 'Máquina unilateral de discos (brazos separados) · agarre lo más prono posible, agarres al pecho alto', 'p-jalon-neutro': 'Máquina de discos con barra · agárrate a los tacos que cuelgan (palmas enfrentadas)', 'p-remo-apoyo': 'Máquina de discos con apoyo de pecho', 'p-remo-t': 'Remo en T con apoyo de pecho · barra ancha' };
+const MACHINE = { 'jalon': 'Máquina unilateral de discos (brazos en V) · miras a los discos, rodillas bajo los rodillos · agarre lo más prono posible, agarres al pecho alto', 'p-jalon-neutro': 'Máquina de discos con barra · de espaldas a los discos · agárrate a los tacos que cuelgan (palmas enfrentadas)', 'p-remo-apoyo': 'Máquina de discos con apoyo de pecho', 'p-remo-t': 'Remo en T con apoyo de pecho · barra ancha' };
 const weekNo = k => Math.floor(Math.round((dateOf(k) - new Date(2024, 0, 1)) / 864e5) / 7); // semanas de lunes a domingo (el 1-1-2024 fue lunes)
 const variantOf = (id, k = cur) => { const v = VARIANTS[id]; return v ? v[((weekNo(k) % v.length) + v.length) % v.length] : null; };
 function lastSetsOf(exId, skipId, date) {

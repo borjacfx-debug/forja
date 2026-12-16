@@ -434,10 +434,14 @@ const KICK_UPD = K.kick.upd, KICK_SCENE = K.kick.scene;
 Object.assign(K, {
   // jalón al pecho: barra hasta el pecho alto, codos hacia las costillas
   // jalón al pecho (Torso A): máquina unilateral de discos (brazos separados), agarre lo más prono posible, codos hacia las costillas y agarres al pecho alto
-  pull: { m: ['lats'], s: ['bic', 'upb', 'rdelt'], tool: null, cable: null, levers: true, shOrder: 'ZYX', cam: [-115, 1.2, 3.9, 1.1],
-    scene: () => { const o = grp(seat(.42, false), box(.36, .08, .12, M.pad, [0, .77, .22]), box(1.3, .03, 1.5, M.dark, [0, .015, -.15]),
-        ...[1, -1].flatMap(sd => [box(.09, 1.5, .09, M.dark, [sd * .6, .75, -.72]), box(.06, .06, .6, M.dark, [sd * .6, .03, -.5]), box(.06, .06, .06, M.steel, [sd * .64, 1.45, -.72])]), box(1.29, .08, .08, M.dark, [0, .9, -.72]));
-      for (const sd of [1, -1]) mkLever(o, sd, { x: .6, pivot: [0, 1.45, -.72], plateAt: 1.33, r: .17 }); return o; },
+  pull: { m: ['lats'], s: ['bic', 'upb', 'rdelt'], tool: null, cable: null, shOrder: 'ZYX', cam: [-120, 1.2, 3.9, 1.1],
+    // como la del gimnasio: miras a los discos; ejes delante a media altura, brazos en V que suben hasta las empuñaduras
+    scene: () => { const o = grp(seat(.42, false), box(.36, .08, .12, M.pad, [0, .77, .22]), box(1.1, .03, 1.5, M.dark, [0, .015, .25]),
+        ...[1, -1].flatMap(sd => [box(.09, 1.05, .09, M.dark, [sd * .36, .525, .8]), box(.06, .06, .06, M.steel, [sd * .3, 1.0, .74])]), box(.8, .08, .08, M.dark, [0, 1.0, .8]), box(.8, .08, .08, M.dark, [0, .45, .8]));
+      o.userData.arms = [1, -1].map(sd => { const a = bm(.034), g = bm(.02, M.pad), hk = bm(.016), pl = hornPlate(.17, sd), hn = bm(.022, M.steel); o.add(a, g, hk, pl, hn); return { sd, a, g, hk, pl, hn }; }); return o; },
+    upd: (o) => { for (const { sd, a, g, hk, pl, hn } of o.userData.arms) { const G = gp(sd > 0 ? 'L' : 'R', new Vector3()), P = new Vector3(sd * .3, 1.0, .74);
+        const d = new Vector3(-sd * .7, 0, .7).normalize(), A = G.clone().addScaledVector(d, -.1), B = G.clone().addScaledVector(d, .1), O = A.clone(); O.x += sd * .07;
+        setBeam(g, A, B); setBeam(hk, A, O); setBeam(a, O, P); const F = P.clone().lerp(O, -.32); setBeam(hn, P, F); pl.position.copy(F); pl.position.x = sd * .42; } },
     a: { root: [0, .59, 0, -6, 0], sh: [-14, 160, 90], el: 10, hip: [95, 10], kn: 95 },
     b: { root: [0, .59, 0, -16, 0], sh: [-10, 22, 10], el: 130, hip: [95, 10], kn: 95, hd: -4 } },
   // jalón neutro (Torso B): máquina de discos con barra larga, agarrado a los tacos que cuelgan de la barra (palmas enfrentadas), codos hacia abajo
