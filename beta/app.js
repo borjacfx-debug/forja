@@ -9,7 +9,7 @@ const SEED = window.FORJA_SEED;
 const MEALS = [['desayuno','Desayuno'],['comida','Comida'],['merienda','Merienda'],['cena','Cena'],['snacks','Snacks']];
 const DOW = ['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado'];
 const DOW_S = ['D','L','M','X','J','V','S'];
-const APPV = '45';
+const APPV = '46';
 const ACT_TYPES = ['Carrera','Caminata','Bici','Fuerza','Natación','HIIT','Senderismo','Otro'];
 
 const fresh = () => ({
@@ -90,6 +90,8 @@ const e1rm = (w, r) => r > 0 ? w * (1 + r / 30) : 0;
 // Ejercicios que se alternan de máquina cada semana (mismas series, reps, RIR, descanso y técnica; solo cambia la máquina)
 // (el remo con apoyo ya no se alterna: Torso A = máquina de discos; Torso B = remo en T, que sustituye al remo en polea)
 const VARIANTS = {};
+// Máquina de tu gimnasio para cada ejercicio (se ve en el entreno)
+const MACHINE = { 'jalon': 'Máquina de discos con barra larga · agarre ancho prono', 'p-jalon-neutro': 'Máquina unilateral de discos (brazos separados) · palmas enfrentadas', 'p-remo-apoyo': 'Máquina de discos con apoyo de pecho', 'p-remo-t': 'Remo en T con apoyo de pecho · barra ancha' };
 const weekNo = k => Math.floor(Math.round((dateOf(k) - new Date(2024, 0, 1)) / 864e5) / 7); // semanas de lunes a domingo (el 1-1-2024 fue lunes)
 const variantOf = (id, k = cur) => { const v = VARIANTS[id]; return v ? v[((weekNo(k) % v.length) + v.length) % v.length] : null; };
 function lastSetsOf(exId, skipId, date) {
@@ -583,7 +585,7 @@ function workoutView() {
     <div class="wkbar"><i style="width:${total ? Math.round(sets / total * 100) : 0}%"></i></div></div>
   ${S.showProg === false ? '' : PROG_HTML}
   ${A.note ? `<details class="card small"><summary style="cursor:pointer"><b>Notas de la sesión</b></summary><p style="margin:6px 0 0;white-space:pre-line">${esc(A.note)}</p></details>` : ''}
-  ${A.items.map((it, e) => { const prev = lastSetsOf(it.exId, A.id, A.date); return `<section class="card ex"><div class="row">${exThumb(it.exId, A.date)}<div class="grow"><h3 data-a="exInfo" data-id="${it.exId}">${esc(exOf(it.exId).name)}</h3>${(v => v ? `<div class="varchip">Esta semana: ${esc(v.t)}</div>` : '')(variantOf(it.exId, A.date))}${(m => `<div class="wmrow" role="group" aria-label="Cómo cuentas el peso"><span class="mute small">Peso:</span><button class="wm${m === 'U' ? ' on' : ''}" data-a="wmSet" data-e="${e}" data-m="U" aria-pressed="${m === 'U'}"><b>U</b> por lado</button><button class="wm${m === 'S' ? ' on' : ''}" data-a="wmSet" data-e="${e}" data-m="S" aria-pressed="${m === 'S'}"><b>S</b> sumado</button></div>`)(itM(it, prev))}<div class="mute small">${it.reps ? 'Objetivo ' + esc(it.reps) + ' reps · ' : ''}${it.rir ? 'RIR ' + esc(it.rir) + ' · ' : ''}descanso ${restTxt(it.rest || 90)}</div>${progHint(it, prev)}</div><button class="ghost icon" data-a="exMenu" data-e="${e}" aria-label="Opciones">⋯</button></div>
+  ${A.items.map((it, e) => { const prev = lastSetsOf(it.exId, A.id, A.date); return `<section class="card ex"><div class="row">${exThumb(it.exId, A.date)}<div class="grow"><h3 data-a="exInfo" data-id="${it.exId}">${esc(exOf(it.exId).name)}</h3>${(v => v ? `<div class="varchip">Esta semana: ${esc(v.t)}</div>` : '')(variantOf(it.exId, A.date))}${MACHINE[it.exId] ? `<div class="varchip">${esc(MACHINE[it.exId])}</div>` : ''}${(m => `<div class="wmrow" role="group" aria-label="Cómo cuentas el peso"><span class="mute small">Peso:</span><button class="wm${m === 'U' ? ' on' : ''}" data-a="wmSet" data-e="${e}" data-m="U" aria-pressed="${m === 'U'}"><b>U</b> por lado</button><button class="wm${m === 'S' ? ' on' : ''}" data-a="wmSet" data-e="${e}" data-m="S" aria-pressed="${m === 'S'}"><b>S</b> sumado</button></div>`)(itM(it, prev))}<div class="mute small">${it.reps ? 'Objetivo ' + esc(it.reps) + ' reps · ' : ''}${it.rir ? 'RIR ' + esc(it.rir) + ' · ' : ''}descanso ${restTxt(it.rest || 90)}</div>${progHint(it, prev)}</div><button class="ghost icon" data-a="exMenu" data-e="${e}" aria-label="Opciones">⋯</button></div>
     ${it.tech ? `<details class="small" style="margin-top:4px"><summary style="cursor:pointer;color:var(--mute)">Técnica</summary><p style="margin:6px 0 0">${esc(it.tech)}</p></details>` : ''}
     ${(n => n ? `<p class="small mute" style="margin:6px 0 0">${n === 1 ? 'C1 es de aproximación: no cuenta' : [...Array(n)].map((_, j) => 'C' + (j + 1)).join(', ').replace(/, (C\d)$/, ' y $1') + ' son de aproximación: no cuentan'} como series.</p>` : '')(it.sets.filter(x => x.wu).length)}
     <table class="sets"><thead><tr><th>Serie</th><th>Anterior</th><th>kg${(m => m ? ` <span style="font-weight:400">(${m})</span>` : '')(itM(it, prev))}</th><th>Reps</th><th></th></tr></thead><tbody>
