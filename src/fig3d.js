@@ -433,20 +433,24 @@ const LEGEXT_H = [[.28, .5, .02], [-.28, .5, .02]];
 const KICK_UPD = K.kick.upd, KICK_SCENE = K.kick.scene;
 Object.assign(K, {
   // jalón al pecho: barra hasta el pecho alto, codos hacia las costillas
-  pull: { m: ['lats'], s: ['bic', 'upb', 'rdelt'], tool: 'lat', cable: null, shOrder: 'ZYX', cam: [-115, 1.2, 3.9, 1.1],
+  // jalón al pecho (Torso A): máquina unilateral de discos (brazos separados), agarre lo más prono posible, codos hacia las costillas y agarres al pecho alto
+  pull: { m: ['lats'], s: ['bic', 'upb', 'rdelt'], tool: null, cable: null, levers: true, shOrder: 'ZYX', cam: [-115, 1.2, 3.9, 1.1],
     scene: () => { const o = grp(seat(.42, false), box(.36, .08, .12, M.pad, [0, .77, .22]), box(1.3, .03, 1.5, M.dark, [0, .015, -.15]),
         ...[1, -1].flatMap(sd => [box(.09, 1.5, .09, M.dark, [sd * .6, .75, -.72]), box(.06, .06, .6, M.dark, [sd * .6, .03, -.5]), box(.06, .06, .06, M.steel, [sd * .64, 1.45, -.72])]), box(1.29, .08, .08, M.dark, [0, .9, -.72]));
-      o.userData.arms = [1, -1].map(sd => { const a = bm(.032), h = bm(.022), pl = hornPlate(.17, sd); o.add(a, h, pl); return { sd, a, h, pl }; }); return o; },
-    upd: (o) => { const gL = gp('L', new Vector3()), gR = gp('R', new Vector3()), C = gL.clone().add(gR).multiplyScalar(.5), dir = gL.clone().sub(gR).normalize();
-      for (const { sd, a, h, pl } of o.userData.arms) { const E = C.clone().addScaledVector(dir, sd * .53), U = E.clone(); U.y += .12; U.x = sd * .6; const P = new Vector3(sd * .6, 1.45, -.72);
-        setBeam(h, E, U); setBeam(a, U, T2.copy(P).lerp(U, -.38)); pl.position.copy(P).lerp(U, -.33); pl.position.x = sd * .7; } },
+      for (const sd of [1, -1]) mkLever(o, sd, { x: .6, pivot: [0, 1.45, -.72], plateAt: 1.33, r: .17 }); return o; },
     a: { root: [0, .59, 0, -6, 0], sh: [-14, 160, 90], el: 10, hip: [95, 10], kn: 95 },
     b: { root: [0, .59, 0, -16, 0], sh: [-10, 22, 10], el: 130, hip: [95, 10], kn: 95, hd: -4 } },
-  // jalón neutro: palmas enfrentadas, codos hacia abajo, agarres hasta la altura de los hombros
-  pullU: { ...K.pullU, cam: [-115, 1.2, 3.9, 1.1],
+  // jalón neutro (Torso B): máquina de discos con barra larga, agarrado a los tacos que cuelgan de la barra (palmas enfrentadas), codos hacia abajo
+  pullU: { m: ['lats'], s: ['bic', 'upb', 'rdelt'], tool: null, cable: null, levers: false, cam: [-115, 1.2, 3.9, 1.1],
     scene: () => { const o = grp(seat(.42, false), box(.36, .08, .12, M.pad, [0, .77, .22]), box(1.3, .03, 1.5, M.dark, [0, .015, -.15]),
-        ...[1, -1].flatMap(sd => [box(.09, 1.5, .09, M.dark, [sd * .6, .75, -.72]), box(.06, .06, .6, M.dark, [sd * .6, .03, -.5])]), box(1.29, .08, .08, M.dark, [0, .9, -.72]));
-      for (const sd of [1, -1]) mkLever(o, sd, { x: .6, pivot: [0, 1.45, -.72], plateAt: 1.33, gripAxis: 'z', r: .17 }); return o; },
+        ...[1, -1].flatMap(sd => [box(.09, 1.5, .09, M.dark, [sd * .6, .75, -.72]), box(.06, .06, .6, M.dark, [sd * .6, .03, -.5]), box(.06, .06, .06, M.steel, [sd * .64, 1.45, -.72])]), box(1.29, .08, .08, M.dark, [0, .9, -.72]));
+      const u = o.userData; u.lb = bm(.017, M.dark); u.pegs = [bm(.018, M.pad), bm(.018, M.pad)]; o.add(u.lb, ...u.pegs);
+      u.arms = [1, -1].map(sd => { const a = bm(.032), h = bm(.022), pl = hornPlate(.17, sd); o.add(a, h, pl); return { sd, a, h, pl }; }); return o; },
+    upd: (o) => { const u = o.userData, gL = gp('L', new Vector3()), gR = gp('R', new Vector3()), C = gL.clone().add(gR).multiplyScalar(.5).add(T1.set(0, .14, 0)), dir = gL.clone().sub(gR).setY(0).normalize();
+      setBeam(u.lb, C.clone().addScaledVector(dir, -.55), C.clone().addScaledVector(dir, .55));
+      [gL, gR].forEach((g, i) => setBeam(u.pegs[i], T2.copy(g).add(T4.set(0, -.06, .02)), T4.copy(g).setY(C.y)));
+      for (const { sd, a, h, pl } of u.arms) { const E = C.clone().addScaledVector(dir, sd * .53), U = E.clone(); U.y += .1; U.x = sd * .6; const P = new Vector3(sd * .6, 1.45, -.72);
+        setBeam(h, E, U); setBeam(a, U, T2.copy(P).lerp(U, -.38)); pl.position.copy(P).lerp(U, -.33); pl.position.x = sd * .7; } },
     a: { root: [0, .59, 0, -6, 0], sh: [168, 14, 0], el: 10, hip: [95, 10], kn: 95 },
     b: { root: [0, .59, 0, -14, 0], sh: [-6, 12, 0], el: 135, hip: [95, 10], kn: 95, hd: -4 } },
   // press inclinado con mancuernas: brazos a 30–60° del torso
