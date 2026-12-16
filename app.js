@@ -26,6 +26,18 @@ try { S = Object.assign(fresh(), JSON.parse(localStorage.getItem(KEY) || 'null')
 // El curl femoral (Pierna A) se hace tumbado: técnica adaptada (solo si sigue el texto antiguo de sentado)
 { const T0 = 'Eje alineado con la rodilla, muslos y espalda fijados. Flexiona sin levantar la pelvis; vuelve en 2–3 s.', T1 = 'Tumbado boca abajo en la máquina: rodillas justo fuera del borde del banco, eje alineado con la rodilla y rodillo sobre los tobillos (por encima del talón). Cadera pegada al banco y agarra las empuñaduras. Flexiona sin despegar la pelvis ni arquear la lumbar; vuelve en 2–3 s.';
   for (const it of [...(S.routines || []).flatMap(r => r.items || []), ...((S.active && S.active.items) || [])]) if (it.tech === T0) it.tech = T1; }
+// Torso B: el remo en polea pasa a remo en T con apoyo de pecho (en este gimnasio no hay polea de remo). Mismas series, reps, RIR y descanso.
+if (!S.migRemoT) { S.migRemoT = 1; const TT = 'Pecho contra el apoyo y pies firmes en la plataforma. Agarre abierto en prono (palmas hacia abajo), algo más ancho que los hombros. Con los brazos estirados deja avanzar las escápulas con control; tira llevando los codos atrás y algo abiertos (unos 45° del cuerpo) hasta acercar la barra al pecho bajo, juntando las escápulas, sin despegar el pecho del apoyo ni encoger los hombros. Retorna 2 s, tira 1–2 s.';
+  if (S.exercises && !S.exercises.some(x => x.id === 'p-remo-t')) S.exercises.push({ id: 'p-remo-t', name: 'Remo en T con apoyo de pecho', muscle: 'Espalda', equip: 'Máquina' });
+  const swap = list => (list || []).forEach(it => { if (it.exId === 'remo-polea') { it.exId = 'p-remo-t'; it.tech = TT; } });
+  (S.routines || []).filter(r => r.id === 'p-torso-b' || /torso b/i.test(r.name || '')).forEach(r => swap(r.items));
+  if (S.active && (S.active.routineId === 'p-torso-b' || /torso b/i.test(S.active.name || ''))) swap(S.active.items); setTimeout(() => save(), 0); }
+// Torso B: el press de banca se hace con mancuernas (mismas series, reps, RIR y descanso; técnica para mancuernas)
+if (!S.migBancaM) { S.migBancaM = 1; const TB = 'Banco plano, pies firmes, glúteos en el banco y escápulas atrás y abajo. Sube las mancuernas apoyadas en los muslos y túmbate con ellas. Muñecas rectas y antebrazos verticales; codos a unos 45–60° del torso, no en cruz. Baja 2 s hasta que las mancuernas queden a los lados del pecho medio-bajo con un estiramiento cómodo; empuja arriba y un poco hacia dentro, sin chocarlas ni bloquear de golpe. Sin rebote. Al acabar, llévalas al pecho y siéntate con ellas sobre los muslos.';
+  if (S.exercises && !S.exercises.some(x => x.id === 'press-banca-manc')) S.exercises.push({ id: 'press-banca-manc', name: 'Press de banca (mancuernas)', muscle: 'Pecho', equip: 'Mancuernas' });
+  const swap = list => (list || []).forEach(it => { if (it.exId === 'press-banca') { it.exId = 'press-banca-manc'; it.tech = TB; } });
+  (S.routines || []).filter(r => r.id === 'p-torso-b' || /torso b/i.test(r.name || '')).forEach(r => swap(r.items));
+  if (S.active && (S.active.routineId === 'p-torso-b' || /torso b/i.test(S.active.name || ''))) swap(S.active.items); setTimeout(() => save(), 0); }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('No se pudo guardar (almacenamiento lleno o bloqueado)'); } };
 
 /* ===================== Utilidades ===================== */
@@ -75,7 +87,8 @@ const exOf = id => S.exercises.find(e => e.id === id) || { name: '(ejercicio bor
 const workoutsOn = k => S.workouts.filter(w => w.date === k);
 const e1rm = (w, r) => r > 0 ? w * (1 + r / 30) : 0;
 // Ejercicios que se alternan de máquina cada semana (mismas series, reps, RIR, descanso y técnica; solo cambia la máquina)
-const VARIANTS = { 'p-remo-apoyo': [{ k: 'row', t: 'Máquina de discos con apoyo de pecho' }, { k: 'rowT', t: 'Remo en T con apoyo de pecho' }] };
+// (el remo con apoyo ya no se alterna: Torso A = máquina de discos; Torso B = remo en T, que sustituye al remo en polea)
+const VARIANTS = {};
 const weekNo = k => Math.floor(Math.round((dateOf(k) - new Date(2024, 0, 1)) / 864e5) / 7); // semanas de lunes a domingo (el 1-1-2024 fue lunes)
 const variantOf = (id, k = cur) => { const v = VARIANTS[id]; return v ? v[((weekNo(k) % v.length) + v.length) % v.length] : null; };
 function lastSetsOf(exId, skipId, date) {
@@ -1102,7 +1115,7 @@ VIEWS.ajustes = () => {
   <section class="card"><h3>Copia de seguridad</h3><p class="small mute">Tus datos se guardan solo en este móvil. Descarga una copia de vez en cuando.</p>
     <div class="grid2"><button data-a="export">Descargar copia</button><label class="btn" for="impF" style="cursor:pointer">Restaurar copia</label></div><input id="impF" type="file" accept="application/json,.json" hidden>
     <button class="ghost danger" style="width:100%;margin-top:10px" data-a="reset">Borrar todos los datos</button></section>
-  <p class="small mute" style="text-align:center">Forja <b>versión ${BETA ? "42 · prueba" : "42"}</b> · datos de alimentos de Open Food Facts (ODbL)</p>`;
+  <p class="small mute" style="text-align:center">Forja <b>versión ${BETA ? "43 · prueba" : "43"}</b> · datos de alimentos de Open Food Facts (ODbL)</p>`;
 };
 function suggest() {
   const p = S.profile, w = num(p.weight), bmr = 10 * w + 6.25 * num(p.height) - 5 * num(p.age) + (p.sex === 'h' ? 5 : -161);

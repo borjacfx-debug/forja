@@ -360,6 +360,9 @@ const STAND = [0, .95, 0, 0, 0, 0];
 const LEAN = { root: [0, .95, 0, 42, 0], hip: [42, 7], kn: 12, an: 4, hd: -25 };
 Object.assign(K, {
   pressH: { ...K.pressH, scene: () => grp(bench(), ...[1, -1].flatMap(sd => [box(.07, 1.25, .07, M.dark, [sd * .56, .625, -.8]), box(.07, .05, .45, M.dark, [sd * .56, .025, -.75]), box(.06, .09, .1, M.yel, [sd * .56, 1.0, -.73]), box(.06, .09, .1, M.yel, [sd * .56, .7, -.73])]), box(1.19, .06, .06, M.dark, [0, 1.25, -.8])) },
+  // press de banca con mancuernas: banco plano, codos a 45–60°, mancuernas a los lados del pecho
+  pressHD: { m: ['chest'], s: ['fdelt', 'tri'], tool: 'db', scene: () => bench(), cam: [62, .95, 3, .55],
+    a: { root: [0, .6, -.1, -90, 0], sh: [10, 55, 0], el: 98, hip: [-5, 10], kn: 85, hd: -4 }, b: { root: [0, .6, -.1, -90, 0], sh: [88, 5, 0], el: 6, hip: [-5, 10], kn: 85, hd: -4 } },
   pressIM: { m: ['chest', 'fdelt'], s: ['tri'], levers: true, cam: [55, 1.05, 3.3, .85],
     scene: () => { const o = grp(box(.34, .07, .72, M.pad, [0, .69, -.27], [35, 0, 0]), box(.34, .07, .36, M.pad, [0, .45, .2]), box(.06, .42, .06, M.dark, [0, .21, 0]), box(1.1, .03, .7, M.dark, [0, .015, -.2]),
       ...[1, -1].map(sd => box(.07, 1.85, .07, M.dark, [sd * .52, .925, -.48])), box(1.1, .07, .07, M.dark, [0, 1.85, -.48]));
@@ -368,11 +371,13 @@ Object.assign(K, {
   row: { ...K.row, levers: true, tool: null, scene: () => { const o = grp(seat(.42, false), box(.32, .5, .08, M.pad, [0, .98, .3], [8, 0, 0]), box(.06, .9, .06, M.dark, [0, .5, .4]), box(1.1, .03, 1.2, M.dark, [0, .015, .3]), ...[1, -1].map(sd => box(.08, 1.62, .08, M.dark, [sd * .5, .81, .78])), box(1.08, .08, .08, M.dark, [0, 1.62, .78]));
       for (const sd of [1, -1]) mkLever(o, sd, { x: .5, pivot: [0, 1.58, .78], plateAt: .18, gripAxis: 'y' }); return o; } },
   rowT: { m: ['upb', 'lats'], s: ['bic', 'rdelt'], carry: 'chestpad', cam: [-125, 1.15, 3.3, .75],
-    scene: () => { const o = grp(box(.6, .05, .5, M.plate, [0, .025, 0]), box(.08, .08, 1.3, M.dark, [0, .04, .55]), box(.3, .2, .1, M.dark, [0, .1, 1.15])); const u = o.userData; u.post = bm(.035); u.bar = bm(.03); u.cross = bm(.018, M.pad); u.gl = bm(.017, M.pad); u.gr = bm(.017, M.pad); u.pl = grp(hornPlate(.17, 1), hornPlate(.17, -1)); o.add(u.post, u.bar, u.cross, u.gl, u.gr, u.pl); return o; },
+    // como la del gimnasio: estribos atrás (eje de la palanca), apoyo de pecho, palanca hacia delante con los discos al final y barra ancha sobre una horquilla
+    scene: () => { const o = grp(box(.22, .05, .3, M.plate, [.17, .025, -.02]), box(.22, .05, .3, M.plate, [-.17, .025, -.02]), box(.1, .14, .12, M.dark, [0, .07, -.2]), box(.08, .06, 1.4, M.dark, [0, .03, .5])); const u = o.userData;
+      u.post = bm(.035); u.bar = bm(.032); u.yoke = bm(.026); u.cross = bm(.018, M.pad); u.gl = bm(.017, M.pad); u.gr = bm(.017, M.pad); u.pl = grp(hornPlate(.2, 1), hornPlate(.2, -1)); o.add(u.post, u.bar, u.yoke, u.cross, u.gl, u.gr, u.pl); return o; },
     upd: (o) => { const u = o.userData, P = CARRY.chestpad.localToWorld(T1.set(0, -.05, .05)).clone(); setBeam(u.post, P, T2.set(P.x, .05, P.z)); const gL = gp('L', new Vector3()), gR = gp('R', new Vector3()), H = gL.clone().add(gR).multiplyScalar(.5);
-      setBeam(u.cross, gL, gR); setBeam(u.gl, T2.copy(gL).setZ(gL.z - .07), T4.copy(gL).setZ(gL.z + .07)); setBeam(u.gr, T2.copy(gR).setZ(gR.z - .07), T4.copy(gR).setZ(gR.z + .07));
-      const piv = new Vector3(0, .1, 1.15); setBeam(u.bar, piv, H); u.pl.position.copy(H).lerp(piv, .28); },
-    a: { ...LEAN, sh: [52, 14, 0], el: 6 }, b: { ...LEAN, sh: [-12, 30, 0], el: 112 }, anchor: ['an', 0, [0, .1, 0]] },
+      setBeam(u.cross, T2.copy(gR).lerp(gL, -.18), T4.copy(gL).lerp(gR, -.18)); u.gl.visible = u.gr.visible = false; // agarre abierto prono sobre la barra
+      const piv = new Vector3(0, .14, -.2), A = new Vector3(0, H.y - .42, H.z), F = piv.clone().lerp(A, 1.38); setBeam(u.bar, piv, F); setBeam(u.yoke, A, H); u.pl.position.copy(F); },
+    a: { ...LEAN, sh: [55, 17, 0], el: 6 }, b: { ...LEAN, sh: [0, 46, 0], el: 108 }, anchor: ['an', 0, [0, .1, 0]] },
   rowC: { m: ['upb', 'lats'], s: ['bic', 'rdelt'], tool: 'handle', cable: [0, .55, 1.05], cam: [-130, 1.1, 3.3, .7],
     scene: () => grp(seat(.42, false), box(.4, .04, .25, M.pad, [0, .2, .5], [-60, 0, 0]), box(.1, .25, .06, M.dark, [0, .1, .58]), box(.3, .03, 1.2, M.dark, [0, .015, .45]), box(.09, 1.3, .09, M.dark, [0, .65, 1.1]), cyl(.045, .03, M.steel, [0, .55, 1.06], [0, 0, 90])),
     a: { root: SIT, sp: 14, sh: [82, 6, 0], el: 6, hip: [92, 12], kn: 70, an: 5 }, b: { root: SIT, sp: 4, sh: [-12, 16, 0], el: 112, hip: [92, 12], kn: 70, an: 5 } },
@@ -486,6 +491,7 @@ const TEMPO = {
   pressI: [1, .25, 2.5, .3],        // baja 2–3 s, sube 1 s
   pressIM: [1, .3, 2, .3],          // baja 2 s
   pressH: [1, .3, 2, .2],           // baja 2 s, sin rebote
+  pressHD: [1, .3, 2, .2],
   row: [1.5, .4, 2, .3], rowT: [1.5, .4, 2, .3], rowC: [1.5, .4, 2, .3], // tira 1–2 s, retorna 2 s
   curl: [1.5, .25, 2.5, .3],        // baja 2–3 s, sube 1–2 s
   raise: [1.5, .25, 2, .3],         // baja 2 s, sube 1–2 s
@@ -534,7 +540,7 @@ const RULES = [
   [/gemelo.*sentad|soleo/, 'calfS'], [/gemelo|pantorrilla/, 'calf'], [/prensa/, 'legpress'], [/rumano|peso muerto/, 'hinge'], [/sentadilla|hack|zancada|bulgara|goblet/, 'squat'],
   [/(tricep|frances).*(cabeza|overhead|encima)/, 'tricepsOH'], [/tricep|frances|fondos/, 'triceps'], [/curl|bayesiano/, 'curl'],
   [/deltoides posterior|pajaro|face pull|posterior/, 'rear'], [/apertura|mariposa|pec deck|cruce/, 'fly'], [/elevacion(es)? lateral|lateral/, 'raise'],
-  [/jalon|dominada|pulldown/, 'pull'], [/remo/, 'row'], [/inclinad/, 'pressI'], [/banca|bench|flexion|press de pecho/, 'pressH'], [/militar|press de hombro|hombro/, 'pressO'],
+  [/jalon|dominada|pulldown/, 'pull'], [/remo/, 'row'], [/inclinad/, 'pressI'], [/banca.*mancuerna|mancuerna.*banca|dumbbell bench/, 'pressHD'], [/banca|bench|flexion|press de pecho/, 'pressH'], [/militar|press de hombro|hombro/, 'pressO'],
 ];
 const BY_MUSCLE = [[/pecho/, 'pressH'], [/hombro/, 'raise'], [/biceps/, 'curl'], [/tricep/, 'triceps'], [/espalda|dorsal/, 'row'], [/gluteo/, 'thrust'], [/isquio|femoral/, 'legcurl'], [/cuadriceps|pierna/, 'squat'], [/gemelo/, 'calf'], [/abdom|core/, 'crunch']];
 function kindOf(name, muscle) { const s = nrm(name); const r = RULES.find(([re]) => re.test(s)) || BY_MUSCLE.find(([re]) => re.test(nrm(muscle))); return r ? r[1] : 'gen'; }
