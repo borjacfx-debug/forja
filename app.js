@@ -9,7 +9,7 @@ const SEED = window.FORJA_SEED;
 const MEALS = [['desayuno','Desayuno'],['comida','Comida'],['merienda','Merienda'],['cena','Cena'],['snacks','Snacks']];
 const DOW = ['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado'];
 const DOW_S = ['D','L','M','X','J','V','S'];
-const APPV = '44';
+const APPV = '45';
 const ACT_TYPES = ['Carrera','Caminata','Bici','Fuerza','Natación','HIIT','Senderismo','Otro'];
 
 const fresh = () => ({
@@ -211,7 +211,7 @@ function streakCard() {
   const msg = st.today ? '¡Hoy cumplido! Mañana más 💪' : st.due ? `Hoy toca <b>${esc(rt.name)}</b>: entrena para no perderla` : 'Hoy toca descanso: la racha sigue';
   return `<section class="card streak${st.due ? ' due' : ''}"><div class="row">${FLAME}<div class="grow"><div><b class="big num" data-count="${st.n}">${st.n}</b> <b>${st.n === 1 ? 'día' : 'días'} de racha</b></div><div class="small mute">${msg}</div>${st.best > st.n ? `<div class="small mute">Tu mejor racha: ${st.best} días</div>` : ''}</div></div><div class="sdots">${dots}</div></section>`;
 }
-const volOf = w => w.items.reduce((a, it) => a + it.sets.filter(s => s.done && !s.wu).reduce((b, s) => b + num(s.w) * num(s.r), 0), 0);
+const volOf = w => w.items.reduce((a, it) => a + it.sets.filter(s => s.done && !s.wu).reduce((b, s) => b + num(s.w) * (s.m === 'U' ? 2 : 1) * num(s.r), 0), 0);
 
 /* ===================== Vista: Dieta ===================== */
 VIEWS.dieta = () => {
@@ -523,6 +523,9 @@ function wuSets(exId, rid, custom) {
 }
 // Descanso tras aproximación: la última antes de las efectivas 1:35, las anteriores 40 s
 function wuRest(it, k) { const n = it.sets.filter(x => x.wu).length, i = it.sets.slice(0, k).filter(x => x.wu).length; return i >= n - 1 ? 95 : 40; }
+// U/S de una serie: lo que marcaste; si no, lo de la serie anterior o lo de la última vez
+// U/S del ejercicio: lo que marcaste hoy; si no, lo de la última vez
+const itM = (it, prev) => it.m || ((prev || []).filter(x => x.m).pop() || {}).m || '';
 function setInfo(it, k, prev) {
   const s = it.sets[k], nwu = it.sets.filter(x => x.wu).length;
   if (s.wu) {
@@ -532,7 +535,7 @@ function setInfo(it, k, prev) {
     return { wu: true, label: 'C' + (k + 1), prevTxt: Math.round(pct * 100) + ' %', wPh: base ? String(r25(base * pct)) : '', rPh: String(reps) };
   }
   const m = k - nwu, p = prev[m];
-  return { wu: false, label: String(m + 1), prevTxt: p ? r1(p.w) + '×' + p.r : '—', wPh: p ? String(r1(p.w)) : '', rPh: p ? String(p.r) : String(it.reps || '').split('-').pop() };
+  return { wu: false, label: String(m + 1), prevTxt: p ? r1(p.w) + mk(p) + '×' + p.r : '—', wPh: p ? String(r1(p.w)) : '', rPh: p ? String(p.r) : String(it.reps || '').split('-').pop() };
 }
 /* Recordatorio de doble progresión (arriba de cada entreno) */
 const PROG_HTML = `<details class="card small prog" open><summary style="cursor:pointer"><b>Cómo progresar</b> <span class="mute">· doble progresión</span></summary>
@@ -580,10 +583,10 @@ function workoutView() {
     <div class="wkbar"><i style="width:${total ? Math.round(sets / total * 100) : 0}%"></i></div></div>
   ${S.showProg === false ? '' : PROG_HTML}
   ${A.note ? `<details class="card small"><summary style="cursor:pointer"><b>Notas de la sesión</b></summary><p style="margin:6px 0 0;white-space:pre-line">${esc(A.note)}</p></details>` : ''}
-  ${A.items.map((it, e) => { const prev = lastSetsOf(it.exId, A.id, A.date); return `<section class="card ex"><div class="row">${exThumb(it.exId, A.date)}<div class="grow"><h3 data-a="exInfo" data-id="${it.exId}">${esc(exOf(it.exId).name)}</h3>${(v => v ? `<div class="varchip">Esta semana: ${esc(v.t)}</div>` : '')(variantOf(it.exId, A.date))}<div class="mute small">${it.reps ? 'Objetivo ' + esc(it.reps) + ' reps · ' : ''}${it.rir ? 'RIR ' + esc(it.rir) + ' · ' : ''}descanso ${restTxt(it.rest || 90)}</div>${progHint(it, prev)}</div><button class="ghost icon" data-a="exMenu" data-e="${e}" aria-label="Opciones">⋯</button></div>
+  ${A.items.map((it, e) => { const prev = lastSetsOf(it.exId, A.id, A.date); return `<section class="card ex"><div class="row">${exThumb(it.exId, A.date)}<div class="grow"><h3 data-a="exInfo" data-id="${it.exId}">${esc(exOf(it.exId).name)}</h3>${(v => v ? `<div class="varchip">Esta semana: ${esc(v.t)}</div>` : '')(variantOf(it.exId, A.date))}${(m => `<div class="wmrow" role="group" aria-label="Cómo cuentas el peso"><span class="mute small">Peso:</span><button class="wm${m === 'U' ? ' on' : ''}" data-a="wmSet" data-e="${e}" data-m="U" aria-pressed="${m === 'U'}"><b>U</b> por lado</button><button class="wm${m === 'S' ? ' on' : ''}" data-a="wmSet" data-e="${e}" data-m="S" aria-pressed="${m === 'S'}"><b>S</b> sumado</button></div>`)(itM(it, prev))}<div class="mute small">${it.reps ? 'Objetivo ' + esc(it.reps) + ' reps · ' : ''}${it.rir ? 'RIR ' + esc(it.rir) + ' · ' : ''}descanso ${restTxt(it.rest || 90)}</div>${progHint(it, prev)}</div><button class="ghost icon" data-a="exMenu" data-e="${e}" aria-label="Opciones">⋯</button></div>
     ${it.tech ? `<details class="small" style="margin-top:4px"><summary style="cursor:pointer;color:var(--mute)">Técnica</summary><p style="margin:6px 0 0">${esc(it.tech)}</p></details>` : ''}
     ${(n => n ? `<p class="small mute" style="margin:6px 0 0">${n === 1 ? 'C1 es de aproximación: no cuenta' : [...Array(n)].map((_, j) => 'C' + (j + 1)).join(', ').replace(/, (C\d)$/, ' y $1') + ' son de aproximación: no cuentan'} como series.</p>` : '')(it.sets.filter(x => x.wu).length)}
-    <table class="sets"><thead><tr><th>Serie</th><th>Anterior</th><th>kg</th><th>Reps</th><th></th></tr></thead><tbody>
+    <table class="sets"><thead><tr><th>Serie</th><th>Anterior</th><th>kg${(m => m ? ` <span style="font-weight:400">(${m})</span>` : '')(itM(it, prev))}</th><th>Reps</th><th></th></tr></thead><tbody>
     ${it.sets.map((s, k) => { const I = setInfo(it, k, prev); return `<tr class="${s.done ? 'done' : ''}${I.wu ? ' wu' : ''}"><td class="num" ${I.wu ? 'title="Aproximación"' : ''}>${I.label}</td><td class="prev">${esc(I.prevTxt)}</td><td><input data-i="set" data-e="${e}" data-s="${k}" data-k="w" inputmode="decimal" value="${esc(s.w)}" placeholder="${esc(I.wPh)}" aria-label="Kilos ${I.wu ? 'aproximación' : 'serie'} ${esc(I.label)}"></td><td><input data-i="set" data-e="${e}" data-s="${k}" data-k="r" inputmode="numeric" value="${esc(s.r)}" placeholder="${esc(I.rPh)}" aria-label="Repeticiones ${I.wu ? 'aproximación' : 'serie'} ${esc(I.label)}"></td><td><button class="chk" data-a="doneSet" data-e="${e}" data-s="${k}" aria-label="Serie hecha">✓</button></td></tr>`; }).join('')}
     </tbody></table><div class="row" style="margin-top:6px"><button class="sm grow" data-a="addSet" data-e="${e}">+ Serie</button>${it.sets.filter(x => !x.wu).length > 1 ? `<button class="sm ghost" data-a="delSet" data-e="${e}">− Serie</button>` : ''}</div></section>`; }).join('')}
   <button style="width:100%" data-a="pickEx" data-for="active">+ Añadir ejercicio</button>
@@ -767,7 +770,7 @@ function drawRt() {
 function showWorkout(id) {
   const w = S.workouts.find(x => x.id === id); if (!w) return;
   sheet(w.name, `<p class="mute small" style="margin-top:0">${esc(fmtDate(w.date))} · ${fmtDur(w.end - w.start)} · ${r0(volOf(w)).toLocaleString('es')} kg de volumen</p>
-    ${w.items.map(it => `<div class="card"><h3>${esc(exOf(it.exId).name)}</h3><div class="small" style="margin-top:4px">${it.sets.filter(s => s.done).map((s, k, a) => `<span class="tag" style="margin:2px${s.wu ? ';opacity:.6' : ''}">${s.wu ? 'C' + (k + 1) : k + 1 - a.filter(x => x.wu).length}: ${r1(s.w)} kg × ${s.r}</span>`).join('') || '<span class="mute">Sin series</span>'}</div></div>`).join('')}
+    ${w.items.map(it => `<div class="card"><h3>${esc(exOf(it.exId).name)}</h3><div class="small" style="margin-top:4px">${it.sets.filter(s => s.done).map((s, k, a) => `<span class="tag" style="margin:2px${s.wu ? ';opacity:.6' : ''}">${s.wu ? 'C' + (k + 1) : k + 1 - a.filter(x => x.wu).length}: ${r1(s.w)} kg${mk(s)} × ${s.r}</span>`).join('') || '<span class="mute">Sin series</span>'}</div></div>`).join('')}
     <button style="width:100%" data-a="wkToRt" data-id="${w.id}">Guardar como rutina</button>
     <button class="danger ghost" style="width:100%;margin-top:6px" data-a="delWk" data-id="${w.id}">Borrar entreno</button>`);
 }
@@ -877,7 +880,19 @@ function afterRenderHook(view, fn) { const orig = VIEWS[view]; VIEWS[view] = () 
 let wkOff = 0; // 0 = esta semana, -1 = la anterior...
 const MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 const monOf = k => addDays(k, -((dateOf(k).getDay() + 6) % 7));
-const effOf = it => it.sets.filter(s => s.done && !s.wu);
+// Peso unilateral (U = por lado) o sumado (S = los dos lados). Para comparar, cada ejercicio usa como base la forma con la que lo apuntaste la última vez
+const mk = s => s && s.m ? ' ' + s.m : '';
+let basisMemo = { key: '', map: {} };
+function basisOf(exId) {
+  const key = S.workouts.length + '|' + (S.workouts.at(-1)?.id || ''); if (basisMemo.key !== key) basisMemo = { key, map: {} };
+  if (exId in basisMemo.map) return basisMemo.map[exId];
+  let b = ''; const ws = [...S.workouts].sort((x, y) => y.start - x.start);
+  for (const w of ws) { for (const it of w.items) if (it.exId === exId) { const z = it.sets.filter(x => x.done && !x.wu && x.m).pop(); if (z) { b = z.m; break; } } if (b) break; }
+  return basisMemo.map[exId] = b;
+}
+const normS = (s, b) => !s.m || !b || s.m === b ? s : { ...s, w: String(r1(s.m === 'U' ? num(s.w) * 2 : num(s.w) / 2)), m: b, orig: s };
+const effOf = it => { const b = basisOf(it.exId); return it.sets.filter(s => s.done && !s.wu).map(s => normS(s, b)); };
+const basisTxt = id => ({ U: ' · por lado (U)', S: ' · sumado (S)' })[basisOf(id)] || '';
 const kgTxt = n => String(r1(n)).replace('.', ',');
 const wkLabel = m => { const a = dateOf(m), b = dateOf(addDays(m, 6)); return a.getMonth() === b.getMonth() ? `${a.getDate()}–${b.getDate()} ${MES[b.getMonth()]}` : `${a.getDate()} ${MES[a.getMonth()]} – ${b.getDate()} ${MES[b.getMonth()]}`; };
 // Mejor serie: la de más peso; a igual peso, la de más reps
@@ -905,7 +920,7 @@ function cmpBest(b, p) {
   return { c: 'same', t: '= igual' };
 }
 const CMP_COL = { up: 'var(--ok)', down: '#d23b2b', same: 'var(--mute)', new: 'var(--mute)' };
-const setsTxt = sets => sets.map(s => `${kgTxt(s.w)}×${s.r}`).join(' · ');
+const setsTxt = sets => sets.map(s => `${kgTxt(s.w)}${mk(s)}×${s.r}`).join(' · ');
 // Cambio respecto a la semana anterior: en número (entrenos, series) o en % (volumen)
 const diffTxt = (a, b, pct) => { if (!b) return ''; const d = pct ? Math.round((a - b) / b * 100) : a - b;
   return `<span class="small" style="color:${d > 0 ? 'var(--ok)' : d < 0 ? '#d23b2b' : 'var(--mute)'}">${d > 0 ? '▲ +' : d < 0 ? '▼ ' : '= '}${d}${pct ? ' %' : ''}</span>`; };
@@ -926,7 +941,7 @@ function weekHtml() {
     <p style="margin:12px 0 4px;text-align:center"><b style="color:var(--ok)">${n('up')} suben</b> · <b>${n('same')} igual</b> · <b style="color:#d23b2b">${n('down')} bajan</b>${n('new') ? ` · <span class="mute">${n('new')} nuevos</span>` : ''}</p>
     <ul class="list">${rows.map(r => `<li data-a="exHist" data-id="${r.id}" style="cursor:pointer"><div class="t"><b>${esc(exOf(r.id).name)}</b>
       ${r.x.sess.map(s => `<span style="display:block">${r.x.sess.length > 1 ? DOW[dateOf(s.date).getDay()].slice(0, 3) + ': ' : ''}${setsTxt(s.sets)}</span>`).join('')}
-      ${r.p ? `<span style="display:block">Antes (${esc(fmtDate(r.p.x.sess.at(-1).date))}): ${kgTxt(r.p.x.best.w)}×${r.p.x.best.r}</span>` : ''}</div>
+      ${r.p ? `<span style="display:block">Antes (${esc(fmtDate(r.p.x.sess.at(-1).date))}): ${kgTxt(r.p.x.best.w)}${mk(r.p.x.best)}×${r.p.x.best.r}</span>` : ''}</div>
       <span class="nowrap small" style="font-weight:600;color:${CMP_COL[r.c.c]}">${r.c.t}</span></li>`).join('')}</ul>
     <p class="small mute" style="margin:6px 0 0">Se compara tu mejor serie (más peso; a igual peso, más reps) con la última vez que hiciste el ejercicio. Toca uno para ver su evolución.</p></section>`;
 }
@@ -934,7 +949,7 @@ function exHistSheet(id) {
   const weeks = [...new Set(S.workouts.filter(w => w.items.some(it => it.exId === id && effOf(it).length)).map(w => monOf(w.date)))].sort().reverse().slice(0, 16);
   const rows = weeks.map((m, i) => { const x = weekData(m).ex.get(id), p = weeks[i + 1] ? weekData(weeks[i + 1]).ex.get(id) : null; return { m, x, c: cmpBest(x.best, p?.best) }; });
   sheet(exOf(id).name, rows.length ? `<p class="small mute" style="margin-top:0">Semana a semana (las últimas ${rows.length}). Mejor serie y todas las series efectivas.</p>
-    <ul class="list">${rows.map(r => `<li><div class="t"><b>${wkLabel(r.m)} · ${kgTxt(r.x.best.w)} kg × ${r.x.best.r}</b>${r.x.sess.map(s => `<span style="display:block">${DOW[dateOf(s.date).getDay()].slice(0, 3)}: ${setsTxt(s.sets)}</span>`).join('')}</div>
+    <ul class="list">${rows.map(r => `<li><div class="t"><b>${wkLabel(r.m)} · ${kgTxt(r.x.best.w)} kg${mk(r.x.best)} × ${r.x.best.r}</b>${r.x.sess.map(s => `<span style="display:block">${DOW[dateOf(s.date).getDay()].slice(0, 3)}: ${setsTxt(s.sets)}</span>`).join('')}</div>
     <span class="nowrap small" style="font-weight:600;color:${CMP_COL[r.c.c]}">${r.c.c === 'new' ? '' : r.c.t}</span></li>`).join('')}</ul>` : '<p class="empty">Sin datos todavía.</p>');
 }
 
@@ -973,8 +988,8 @@ function exInfoSheet(id) {
   const tabs = {
     res: `<canvas class="fx3 bigfig" data-n="${esc(x.name)}" data-mu="${esc(x.muscle)}"${vk}></canvas>${VARIANTS[id] ? `<p class="small mute" style="margin:6px 0 0">Se alterna cada semana: ${VARIANTS[id].map(v => esc(v.t)).join(' / ')}. Esta semana: <b>${esc(variantOf(id).t)}</b>.</p>` : ''}
       <p style="margin:10px 0 2px"><b>Principal:</b> ${lab(mm.m)}</p><p class="mute" style="margin:0 0 12px"><b>Secundario:</b> ${lab(mm.s)}</p>
-      <h3>Mejor peso por sesión</h3>${chart}
-      <h3 style="margin-top:14px">Récords</h3>${rec ? `<div class="recs"><div><span>Mayor peso</span><b>${kgTxt(rec.w.w)} kg × ${rec.w.r}</b></div><div><span>1RM estimado</span><b>${kgTxt(rec.rm)} kg</b></div><div><span>Mejor serie (kg × reps)</span><b>${r0(rec.vol)} kg</b></div><div><span>Más reps</span><b>${rec.reps}</b></div></div>` : '<p class="small mute">Aún no hay series registradas.</p>'}`,
+      <h3>Mejor peso por sesión<span class="mute small" style="font-weight:400">${basisTxt(id)}</span></h3>${chart}
+      <h3 style="margin-top:14px">Récords</h3>${rec ? `<div class="recs"><div><span>Mayor peso</span><b>${kgTxt(rec.w.w)} kg${mk(rec.w)} × ${rec.w.r}</b></div><div><span>1RM estimado</span><b>${kgTxt(rec.rm)} kg</b></div><div><span>Mejor serie (kg × reps)</span><b>${r0(rec.vol)} kg</b></div><div><span>Más reps</span><b>${rec.reps}</b></div></div>` : '<p class="small mute">Aún no hay series registradas.</p>'}`,
     his: ses.length ? `<ul class="list">${ses.slice(0, 30).map(w => `<li><div class="t"><b>${esc(w.name)} · ${esc(fmtDate(w.date))}${VARIANTS[id] ? ' · ' + esc(variantOf(id, w.date).t.split(' con ')[0]) : ''}</b><span>${setsTxt(w.items.filter(i => i.exId === id).flatMap(effOf))}</span></div></li>`).join('')}</ul><button style="width:100%;margin-top:8px" data-a="exHist" data-id="${esc(id)}">Ver semana a semana</button>` : '<p class="empty">Todavía no lo has hecho.</p>',
     tec: `<canvas class="fx3 bigfig" data-n="${esc(x.name)}" data-mu="${esc(x.muscle)}"${vk}></canvas>${tech ? `<p style="white-space:pre-line;margin:12px 0 0">${esc(tech)}</p>` : '<p class="small mute">No hay técnica apuntada para este ejercicio.</p>'}`,
   };
@@ -989,7 +1004,7 @@ VIEWS.progreso = () => {
   const avg = f => { const v = last7.map(f).filter(x => x > 0); return v.length ? r0(v.reduce((a, b) => a + b, 0) / v.length) : '—'; };
   const wk7 = S.workouts.filter(w => last7.includes(w.date));
   const bal7 = last7.filter(k => burnOf(k).resting && dayItems(k).length).map(k => eatenOf(k).kcal - burnOf(k).active - burnOf(k).resting);
-  const prs = {}; S.workouts.forEach(w => w.items.forEach(it => it.sets.filter(s => s.done && !s.wu).forEach(s => { const v = e1rm(num(s.w), num(s.r)); if (v > (prs[it.exId]?.v || 0)) prs[it.exId] = { v, s, date: w.date }; })));
+  const prs = {}; S.workouts.forEach(w => w.items.forEach(it => effOf(it).forEach(s => { const v = e1rm(num(s.w), num(s.r)); if (v > (prs[it.exId]?.v || 0)) prs[it.exId] = { v, s, date: w.date }; })));
   afterRender.push(drawCharts);
   return `<section class="card"><h3>Últimos 7 días</h3><div class="grid2" style="margin-top:10px">
     <div><div class="mute small">Media comida <span class="small">(días apuntados)</span></div><div class="big" style="font-size:26px">${avg(k => eatenOf(k).kcal)} <span class="small mute">kcal</span></div></div>
@@ -1004,7 +1019,7 @@ VIEWS.progreso = () => {
   <h2>Comido vs. objetivo (14 días)</h2>
   <section class="card"><div class="fig" id="chK"><svg></svg></div><div class="legend"><span><i class="dot" style="background:var(--food)"></i>Comido</span><span><i class="dot" style="background:var(--fire)"></i>Objetivo (base + Garmin)</span></div></section>
   <h2>Récords (1RM estimado)</h2>
-  <section class="card">${(() => { const rows = Object.entries(prs).sort((a, b) => b[1].date.localeCompare(a[1].date)).map(([id, p]) => `<li><div class="t"><b>${esc(exOf(id).name)}</b><span>${r1(p.s.w)} kg × ${p.s.r} · ${esc(fmtDate(p.date))}</span></div><span class="num nowrap">${r1(p.v)} kg</span></li>`);
+  <section class="card">${(() => { const rows = Object.entries(prs).sort((a, b) => b[1].date.localeCompare(a[1].date)).map(([id, p]) => `<li><div class="t"><b>${esc(exOf(id).name)}</b><span>${r1(p.s.w)} kg${mk(p.s)} × ${p.s.r} · ${esc(fmtDate(p.date))}</span></div><span class="num nowrap">${r1(p.v)} kg</span></li>`);
     return rows.length ? `<p class="small mute" style="margin-top:0">Los más recientes primero.</p><ul class="list">${rows.slice(0, 8).join('')}</ul>${rows.length > 8 ? `<details><summary class="small" style="padding:10px 0;cursor:pointer">Ver ${rows.length - 8} más</summary><ul class="list">${rows.slice(8).join('')}</ul></details>` : ''}` : '<ul class="list"><li class="empty">Completa entrenos para ver tus marcas.</li></ul>'; })()}</section>`;
 };
 afterRenderHook('progreso', () => {
@@ -1242,9 +1257,10 @@ const ACT = {
   startWk: b => startWorkout(b.dataset.id),
   doneSet: b => { const it = S.active.items[+b.dataset.e], k = +b.dataset.s, s = it.sets[k], prevAll = lastSetsOf(it.exId, S.active.id, S.active.date), I = setInfo(it, k, prevAll);
     const before = s.wu ? null : it.sets.slice(0, k).filter(x => !x.wu).pop(), hasPrev = !s.wu && !!prevAll[k - it.sets.filter(x => x.wu).length];
-    if (!s.done) { if (s.w === '') s.w = I.wPh || (before ? before.w : ''); if (s.r === '' && !hasPrev && before) s.r = before.r; if (s.r === '') s.r = I.rPh; if (s.w === '') s.w = '0'; }
+    if (!s.done) { if (s.w === '') s.w = I.wPh || (before ? before.w : ''); if (s.r === '' && !hasPrev && before) s.r = before.r; if (s.r === '') s.r = I.rPh; if (s.w === '') s.w = '0'; const dm = itM(it, prevAll); if (dm) { it.m = dm; s.m = dm; } }
     audioUnlock(); s.done = !s.done; save(); render(); if (s.done) $(`[data-a=doneSet][data-e="${b.dataset.e}"][data-s="${k}"]`)?.closest('tr')?.classList.add('justdone'); nextTxt = s.done ? nextUp(+b.dataset.e) : ''; if (s.done) startRest(s.wu ? wuRest(it, k) : (it.rest || 90)); },
-  addSet: b => { const it = S.active.items[+b.dataset.e], l = it.sets.filter(x => !x.wu).pop(); it.sets.push({ w: l ? l.w : '', r: l ? l.r : '', done: false }); save(); render(); },
+  wmSet: b => { const it = S.active.items[+b.dataset.e]; it.m = b.dataset.m; it.sets.forEach(x => x.m = it.m); save(); render(); toast(it.m === 'U' ? 'U: peso de un lado (una mancuerna, un brazo o una pierna)' : 'S: peso sumado de los dos lados'); },
+  addSet: b => { const it = S.active.items[+b.dataset.e], l = it.sets.filter(x => !x.wu).pop(); it.sets.push({ w: l ? l.w : '', r: l ? l.r : '', done: false, ...(l && l.m ? { m: l.m } : {}) }); save(); render(); },
   delSet: b => { const st = S.active.items[+b.dataset.e].sets; if (st.filter(x => !x.wu).length > 1) st.pop(); save(); render(); },
   exMenu: b => { const e = +b.dataset.e; sheet(exOf(S.active.items[e].exId).name, `<div class="grid2"><button data-a="exMv" data-e="${e}" data-d="-1">↑ Subir</button><button data-a="exMv" data-e="${e}" data-d="1">↓ Bajar</button></div><button class="danger" style="width:100%;margin-top:10px" data-a="exDel" data-e="${e}">Quitar ejercicio</button>`); },
   exMv: b => { const a = S.active.items, e = +b.dataset.e, t = e + +b.dataset.d; if (t >= 0 && t < a.length) [a[e], a[t]] = [a[t], a[e]]; save(); closeSheet(); render(); },
