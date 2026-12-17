@@ -22,3 +22,6 @@ class_name = "Reminder"
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["Reminder"]
+
+[observability]
+enabled = true

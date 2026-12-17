@@ -9,7 +9,7 @@ const SEED = window.FORJA_SEED;
 const MEALS = [['desayuno','Desayuno'],['comida','Comida'],['merienda','Merienda'],['cena','Cena'],['snacks','Snacks']];
 const DOW = ['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado'];
 const DOW_S = ['D','L','M','X','J','V','S'];
-const APPV = '49';
+const APPV = '50';
 const ACT_TYPES = ['Carrera','Caminata','Bici','Fuerza','Natación','HIIT','Senderismo','Otro'];
 
 const fresh = () => ({
@@ -646,7 +646,8 @@ function pushCard() {
   const on = !!S.push;
   return `<section class="card"><h3>Aviso al acabar el descanso</h3>
     <p class="small mute">Te llega una notificación (suena y vibra como cualquier otra) aunque tengas la app cerrada o el móvil bloqueado.${!on && !standalone() ? ' <b>Abre Forja desde el icono de la pantalla de inicio para activarlo.</b>' : ''}</p>
-    ${on ? `<p class="small" style="color:var(--ok);font-weight:600">✓ Activados en este móvil</p><div class="grid2"><button data-a="pushTest">Probar (10 s)</button><button data-a="pushOff">Desactivar</button></div><p class="small mute" id="pushMsg"></p>`
+    ${on ? `<p class="small" style="color:var(--ok);font-weight:600">✓ Activados en este móvil</p><div class="grid2"><button data-a="pushTest">Probar descanso (10 s)</button><button data-a="pushTestR">Probar racha (ya)</button></div><div class="grid2" style="margin-top:8px"><button data-a="pushRenew">Reactivar avisos</button><button data-a="pushOff">Desactivar</button></div><p class="small mute" id="pushMsg"></p>
+      <p class="small mute" style="margin:6px 0 0">Permiso del iPhone: <b>${pushOk() ? ({ granted: 'concedido', denied: 'denegado', default: 'sin pedir' })[Notification.permission] || Notification.permission : 'no disponible'}</b> · Abierta desde el icono: <b>${standalone() ? 'sí' : 'no'}</b></p>`
       : `<button class="pri" style="width:100%" data-a="pushOn">Activar avisos</button>`}
     <h3 style="margin-top:16px">🔥 Recordatorios para no perder la racha</h3>
     <p class="small mute" style="margin:4px 0 8px">Los días que toca entrenar: a las <b>10:00</b> («Hoy toca Torso A») y a las <b>17:00</b> si aún no has entrenado. Los días de descanso y cuando ya has entrenado, no molesta.</p>
@@ -1278,6 +1279,13 @@ const ACT = {
   pushOn: () => pushEnable(),
   beepTest: () => { audioUnlock(); setTimeout(() => beep(true), 400); },
   pushOff: () => pushDisable(),
+  pushTestR: async () => { const msg = t => { const el = $('#pushMsg'); if (el) el.textContent = t; }; msg('Enviando…');
+    try { const st = await (await fetch(PUSH_URL + '/remind', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sub: S.push, op: 'test' }) })).json();
+      if (st.status < 300) msg('✓ Apple ha aceptado el aviso de racha: te debería llegar ahora. Si no llega, mira Ajustes del iPhone → Notificaciones → Forja (y que no esté activo un modo Concentración).');
+      else if (st.status === 404 || st.status === 410) { msg('Esta activación ya no vale: pulsa «Reactivar avisos».'); }
+      else msg(`Apple ha rechazado el aviso (error ${st.status}${st.text ? ': ' + st.text : ''}). Pulsa «Reactivar avisos» y vuelve a probar; si sigue, mándame captura.`);
+    } catch (e) { msg('No se pudo contactar con el servidor. ¿Tienes conexión?'); } },
+  pushRenew: async () => { try { const reg = await navigator.serviceWorker.ready, old = await reg.pushManager.getSubscription(); if (old) { await pushCall('/remind', { on: false }); await old.unsubscribe(); } } catch (e) {} S.push = null; save(); await pushEnable(); },
   pushTest: async () => { const ok = await pushCall('/schedule', { at: Date.now() + 10000, title: 'Prueba de Forja', body: 'Si ves esto, los avisos funcionan 💪' });
     const msg = t => { const el = $('#pushMsg'); if (el) el.textContent = t; };
     if (!ok) return msg('No se pudo contactar con el servidor. ¿Tienes conexión?');

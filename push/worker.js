@@ -102,6 +102,9 @@ export class Reminder {
   constructor(state, env) { this.state = state; this.env = env; }
   async fetch(req) {
     const d = await req.json();
+    if (d.op === 'status') return Response.json((await this.state.storage.get('last')) || null);
+    if (d.op === 'test') { const r = await sendPush(d.sub, { title: '🔥 Prueba de recordatorio', body: 'Así te llegará el aviso de la racha a las 10:00 y 17:00' }, this.env, 'racha');
+      const last = { status: r.status, text: r.ok ? '' : (await r.text()).slice(0, 200), at: Date.now(), test: true }; await this.state.storage.put('last', last); if (!r.ok) console.log('racha test', r.status, last.text); return Response.json(last); }
     if (!d.on) { await this.state.storage.deleteAll(); await this.state.storage.deleteAlarm(); return new Response('off'); }
     const cfg = { sub: d.sub, plan: d.plan, streak: d.streak, asOf: d.asOf, todayDone: d.todayDone, hours: d.hours, tz: d.tz };
     await this.state.storage.put('cfg', cfg);
@@ -128,7 +131,8 @@ export class Reminder {
     const msg = lp.h < 14
       ? { title: streak ? `🔥 Racha de ${streak} ${streak === 1 ? 'día' : 'días'}` : '🔥 Empieza hoy tu racha', body: `Hoy toca ${name}. ¡A por ello!` }
       : { title: '⏳ Aún no has entrenado hoy', body: streak ? `Toca ${name}. ¡No pierdas tu racha de ${streak} ${streak === 1 ? 'día' : 'días'}!` : `Toca ${name}. ¡Empieza tu racha hoy!` };
-    const r = await sendPush(c.sub, msg, this.env, 'racha');
+    const r = await sendPush(c.sub, msg, this.env, 'racha'), text = r.ok ? '' : (await r.text()).slice(0, 200);
+    await this.state.storage.put('last', { status: r.status, text, at: Date.now() }); if (!r.ok) console.log('racha', r.status, text);
     if (r.status === 404 || r.status === 410) { await this.state.storage.deleteAll(); await this.state.storage.deleteAlarm(); } // suscripción caducada
   }
 }
@@ -143,6 +147,7 @@ export default {
     if (!validSub(d.sub || {}, env)) return new Response('sub', { status: 400, headers: h });
     if (url.pathname === '/remind') {
       const rs = env.REMIND.get(env.REMIND.idFromName(d.sub.endpoint));
+      if (d.op === 'status' || d.op === 'test') return new Response(await (await rs.fetch('https://do/', { method: 'POST', body: JSON.stringify({ op: d.op, sub: d.sub }) })).text(), { headers: { ...h, 'content-type': 'application/json' } });
       if (!d.on) { await rs.fetch('https://do/', { method: 'POST', body: JSON.stringify({ on: false }) }); return new Response('ok', { headers: h }); }
       let tz = 'Europe/Madrid'; try { new Intl.DateTimeFormat('en', { timeZone: d.tz }); tz = String(d.tz); } catch (e) {}
       const plan = {}; for (let i = 0; i < 7; i++) plan[i] = String(d.plan?.[i] || '').slice(0, 40);
