@@ -207,3 +207,4 @@ body{padding-bottom:calc(90px + var(--safe-b))}
 .wmrow .wm{min-height:32px;padding:0 8px;font-size:12px;border-radius:10px;color:var(--mute);white-space:nowrap}
 .wmrow .wm b{margin-right:4px}
 .wmrow .wm.on{background:var(--fire);border-color:var(--fire);color:#fff}
+.fallo{margin:8px 0 0;padding:8px 10px;border-radius:10px;background:rgba(255,90,60,.12);border-left:3px solid var(--fire);font-size:.92em;line-height:1.35}
