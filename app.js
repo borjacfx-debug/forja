@@ -9,7 +9,7 @@ const SEED = window.FORJA_SEED;
 const MEALS = [['desayuno','Desayuno'],['comida','Comida'],['merienda','Merienda'],['cena','Cena'],['snacks','Snacks']];
 const DOW = ['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado'];
 const DOW_S = ['D','L','M','X','J','V','S'];
-const APPV = '50';
+const APPV = '51';
 const ACT_TYPES = ['Carrera','Caminata','Bici','Fuerza','Natación','HIIT','Senderismo','Otro'];
 
 const fresh = () => ({
@@ -39,6 +39,12 @@ if (!S.migBancaM) { S.migBancaM = 1; const TB = 'Banco plano, pies firmes, glút
   const swap = list => (list || []).forEach(it => { if (it.exId === 'press-banca') { it.exId = 'press-banca-manc'; it.tech = TB; } });
   (S.routines || []).filter(r => r.id === 'p-torso-b' || /torso b/i.test(r.name || '')).forEach(r => swap(r.items));
   if (S.active && (S.active.routineId === 'p-torso-b' || /torso b/i.test(S.active.name || ''))) swap(S.active.items); setTimeout(() => save(), 0); }
+// Pierna B: no hay gemelo sentado en el gimnasio → gemelos de pie en la máquina (como en Pierna A). Mismas series, reps, RIR y descanso
+if (!S.migGemB) { S.migGemB = 1; const TG = 'Antepié en la plataforma, rodillas casi extendidas. Baja el talón 2 s, sube alto 1–2 s, pausa 1 s. Sin rebotes.';
+  if (S.exercises && !S.exercises.some(x => x.id === 'gemelos')) S.exercises.push({ id: 'gemelos', name: 'Elevación de gemelos', muscle: 'Pierna', equip: 'Máquina' });
+  const swap = list => (list || []).forEach(it => { if (it.exId === 'p-gemelos-sentado') { it.exId = 'gemelos'; it.tech = TG; } });
+  (S.routines || []).filter(r => r.id === 'p-pierna-b' || /pierna b/i.test(r.name || '')).forEach(r => swap(r.items));
+  if (S.active && (S.active.routineId === 'p-pierna-b' || /pierna b/i.test(S.active.name || ''))) swap(S.active.items); setTimeout(() => save(), 0); }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('No se pudo guardar (almacenamiento lleno o bloqueado)'); } };
 
 /* ===================== Utilidades ===================== */
