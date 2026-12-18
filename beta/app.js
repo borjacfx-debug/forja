@@ -9,7 +9,7 @@ const SEED = window.FORJA_SEED;
 const MEALS = [['desayuno','Desayuno'],['comida','Comida'],['merienda','Merienda'],['cena','Cena'],['snacks','Snacks']];
 const DOW = ['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado'];
 const DOW_S = ['D','L','M','X','J','V','S'];
-const APPV = '52';
+const APPV = '53';
 const ACT_TYPES = ['Carrera','Caminata','Bici','Fuerza','Natación','HIIT','Senderismo','Otro'];
 
 const fresh = () => ({
@@ -660,6 +660,8 @@ function pushCard() {
     <h3 style="margin-top:16px">🔥 Recordatorios para no perder la racha</h3>
     <p class="small mute" style="margin:4px 0 8px">Los días que toca entrenar: a las <b>10:00</b> («Hoy toca Torso A») y a las <b>17:00</b> si aún no has entrenado. Los días de descanso y cuando ya has entrenado, no molesta.</p>
     ${on ? `<label class="f">Recordatorios<select data-i="remind"><option value="1" ${S.remind !== false ? 'selected' : ''}>Activados (10:00 y 17:00)</option><option value="0" ${S.remind === false ? 'selected' : ''}>Desactivados</option></select></label>` : '<p class="small mute">Activa primero los avisos de arriba.</p>'}
+    <label class="f">Sonido del pitido<select data-i="sound">${Object.entries(SOUNDS).map(([k, v]) => `<option value="${k}" ${(S.sound || 'clasico') === k ? 'selected' : ''}>${v.name}</option>`).join('')}</select></label>
+    <p class="small mute" style="margin:4px 0 8px">Al elegir uno suena para que lo oigas. Los 3 últimos segundos hacen un «tic» con el mismo estilo.</p>
     <label class="f">Pitido final con el móvil en silencio<select data-i="loudRest"><option value="0" ${!S.loudRest ? 'selected' : ''}>No (respeta el silencio)</option><option value="1" ${S.loudRest ? 'selected' : ''}>Sí, que suene igual</option></select></label>
     <p class="small mute" style="margin:4px 0 0">Si lo activas, puede que tu música (Spotify…) se pause al sonar el pitido. Pruébalo y elige.</p>
     <button style="width:100%;margin-top:8px" data-a="beepTest">🔊 Probar pitido</button></section>`;
@@ -668,10 +670,22 @@ function pushCard() {
 // Sonido en modo silencio: en iPhone el audio de <audio> suena aunque esté en silencio (el de Web Audio no).
 // Contrapartida: al sonar puede pausar la música de otra app. Por eso es opcional (Ajustes).
 let loudEl = null, loudReady = false;
+// Sonidos para elegir. Cada nota: [frecuencia, empieza (s), dura (s)]. w = forma de onda; dec = suena como campana (se apaga poco a poco)
+const SOUNDS = {
+  clasico: { name: 'Clásico (3 pitidos + agudo)', w: 'square', tick: 784, n: [[1046, 0, .22], [1046, .3, .22], [1046, .6, .22], [1568, .9, .5]] },
+  campana: { name: 'Campana (ding-dong)', w: 'sine', dec: 1, tick: 1318, n: [[1318, 0, .9], [988, .45, 1.1]] },
+  suave: { name: 'Suave (tres notas que suben)', w: 'triangle', dec: 1, tick: 880, n: [[784, 0, .45], [988, .2, .45], [1175, .4, .45], [1568, .6, .8]] },
+  reloj: { name: 'Reloj deportivo (bip-bip rápido)', w: 'square', tick: 2093, n: [[2093, 0, .08], [2093, .14, .08], [2093, .45, .08], [2093, .59, .08], [2093, .9, .08], [2093, 1.04, .08]] },
+  alarma: { name: 'Alarma (sube y baja, fuerte)', w: 'sawtooth', tick: 880, n: [[880, 0, .18], [660, .2, .18], [880, .4, .18], [660, .6, .18], [880, .8, .18], [660, 1, .3]] },
+  arcade: { name: 'Videojuego (¡nivel superado!)', w: 'square', tick: 1046, n: [[523, 0, .1], [659, .1, .1], [784, .2, .1], [1046, .3, .1], [784, .42, .1], [1046, .52, .45]] }
+};
+const snd = () => SOUNDS[S.sound] || SOUNDS.clasico;
+const wave = (w, x) => w === 'sine' ? Math.sin(x) : w === 'triangle' ? 2 / Math.PI * Math.asin(Math.sin(x)) : w === 'sawtooth' ? 2 * ((x / (2 * Math.PI)) % 1) - 1 : Math.sign(Math.sin(x));
 function beepWav() {
-  const sr = 22050, parts = [[1046, 0, .22], [1046, .3, .22], [1046, .6, .22], [1568, .9, .5]], n = Math.round(sr * 1.5), pcm = new Int16Array(n);
-  parts.forEach(([f, at, dur]) => { const a = Math.round(at * sr), b = Math.round((at + dur) * sr);
-    for (let i = a; i < b && i < n; i++) { const t = (i - a) / sr, env = Math.min(1, t / .01, (dur - t) / .03); pcm[i] = Math.sign(Math.sin(2 * Math.PI * f * t)) * 9000 * env; } });
+  const sd = snd(), sr = 22050, end = Math.max(...sd.n.map(([, at, d]) => at + d)) + .05, n = Math.round(sr * end), pcm = new Int16Array(n), A = sd.w === 'sine' || sd.w === 'triangle' ? 16000 : 8000;
+  sd.n.forEach(([f, at, dur]) => { const a = Math.round(at * sr), b = Math.round((at + dur) * sr);
+    for (let i = a; i < b && i < n; i++) { const t = (i - a) / sr, env = sd.dec ? Math.min(1, t / .005) * Math.exp(-4 * t / dur) : Math.min(1, t / .01, (dur - t) / .03);
+      pcm[i] = Math.max(-32000, Math.min(32000, pcm[i] + wave(sd.w, 2 * Math.PI * f * t) * A * env)); } });
   const buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf), w = (o, str) => [...str].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
   w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
   v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
@@ -688,8 +702,9 @@ function audioUnlock() {
     actx ||= new (window.AudioContext || window.webkitAudioContext)(); if (actx.state !== 'running') actx.resume();
     const s = actx.createBufferSource(); s.buffer = actx.createBuffer(1, 1, 22050); s.connect(actx.destination); s.start(0); } catch (e) {}
 }
-function tone(f, at, dur, vol) { const o = actx.createOscillator(), g = actx.createGain(), t = actx.currentTime + at; o.type = 'square'; o.frequency.value = f;
-  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + .01); g.gain.setValueAtTime(vol, t + dur - .03); g.gain.linearRampToValueAtTime(0, t + dur);
+function tone(f, at, dur, vol, w = 'square', dec) { const o = actx.createOscillator(), g = actx.createGain(), t = actx.currentTime + at; o.type = w; o.frequency.value = f;
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + .005);
+  if (dec) g.gain.exponentialRampToValueAtTime(.001, t + dur); else { g.gain.setValueAtTime(vol, t + dur - .03); g.gain.linearRampToValueAtTime(0, t + dur); }
   o.connect(g); g.connect(actx.destination); o.start(t); o.stop(t + dur); }
 function beep(final) { try { if (!actx) return; if (actx.state !== 'running') actx.resume();
   if (final) { if (S.loudRest && loudReady) {
@@ -697,7 +712,7 @@ function beep(final) { try { if (!actx) return; if (actx.state !== 'running') ac
       try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
       loudEl.currentTime = 0; loudEl.play().catch(() => {});
       setTimeout(() => { try { if (navigator.audioSession) navigator.audioSession.type = 'transient'; } catch (e) {} }, 2500); return; }
-    [0, .3, .6].forEach(t => tone(1046, t, .22, .35)); tone(1568, .9, .5, .35); } else tone(784, 0, .09, .2); } catch (e) {} }
+    const sd = snd(), v = sd.w === 'sine' || sd.w === 'triangle' ? .6 : .3; sd.n.forEach(([f, at, d]) => tone(f, at, d, v, sd.w, sd.dec)); } else { const sd = snd(); tone(sd.tick, 0, .09, sd.w === 'sine' || sd.w === 'triangle' ? .35 : .2, sd.w); } } catch (e) {} }
 // Vibración: Android la tiene; en iPhone se intenta con el truco del interruptor (iOS 18+)
 let hapEl = null;
 function haptic() {
@@ -1349,6 +1364,7 @@ document.addEventListener('change', e => {
   else if (i === 'store') { S.store = t.value; }
   else if (i === 'warmups') { S.warmups = num(t.value); syncWarmups(true); }
   else if (i === 'showProg') { S.showProg = t.value === '1'; }
+  else if (i === 'sound') { S.sound = t.value; loudEl = null; loudReady = false; audioUnlock(); save(); setTimeout(() => beep(true), 300); return; }
   else if (i === 'loudRest') { S.loudRest = t.value === '1'; if (S.loudRest) { loudReady = false; loudUnlock(); } }
   else if (i === 'goal') { S.goals[t.dataset.k] = num(t.value); }
   else if (i === 'rcg') { return drawRecipe(); }
