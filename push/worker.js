@@ -58,6 +58,7 @@ async function encrypt(sub, text) {
 }
 async function sendPush(sub, msg, env, topic = 'descanso') {
   const body = await encrypt(sub, JSON.stringify(msg));
+  // Topic: Apple lo lee como base64url, así que debe tener una longitud válida (múltiplo de 4, máx. 32): 'descanso' y 'rachadia' valen, 'racha' no
   return fetch(sub.endpoint, { method: 'POST', body, headers: {
     authorization: await vapidAuth(sub.endpoint, env), 'content-encoding': 'aes128gcm', 'content-type': 'application/octet-stream',
     ttl: topic === 'descanso' ? '120' : '3600', urgency: 'high', topic } });
@@ -103,7 +104,7 @@ export class Reminder {
   async fetch(req) {
     const d = await req.json();
     if (d.op === 'status') return Response.json((await this.state.storage.get('last')) || null);
-    if (d.op === 'test') { const r = await sendPush(d.sub, { title: '🔥 Prueba de recordatorio', body: 'Así te llegará el aviso de la racha a las 10:00 y 17:00' }, this.env, 'racha');
+    if (d.op === 'test') { const r = await sendPush(d.sub, { title: '🔥 Prueba de recordatorio', body: 'Así te llegará el aviso de la racha a las 10:00 y 17:00' }, this.env, 'rachadia');
       const last = { status: r.status, text: r.ok ? '' : (await r.text()).slice(0, 200), at: Date.now(), test: true }; await this.state.storage.put('last', last); if (!r.ok) console.log('racha test', r.status, last.text); return Response.json(last); }
     if (!d.on) { await this.state.storage.deleteAll(); await this.state.storage.deleteAlarm(); return new Response('off'); }
     const cfg = { sub: d.sub, plan: d.plan, streak: d.streak, asOf: d.asOf, todayDone: d.todayDone, hours: d.hours, tz: d.tz };
@@ -131,7 +132,7 @@ export class Reminder {
     const msg = lp.h < 14
       ? { title: streak ? `🔥 Racha de ${streak} ${streak === 1 ? 'día' : 'días'}` : '🔥 Empieza hoy tu racha', body: `Hoy toca ${name}. ¡A por ello!` }
       : { title: '⏳ Aún no has entrenado hoy', body: streak ? `Toca ${name}. ¡No pierdas tu racha de ${streak} ${streak === 1 ? 'día' : 'días'}!` : `Toca ${name}. ¡Empieza tu racha hoy!` };
-    const r = await sendPush(c.sub, msg, this.env, 'racha'), text = r.ok ? '' : (await r.text()).slice(0, 200);
+    const r = await sendPush(c.sub, msg, this.env, 'rachadia'), text = r.ok ? '' : (await r.text()).slice(0, 200);
     await this.state.storage.put('last', { status: r.status, text, at: Date.now() }); if (!r.ok) console.log('racha', r.status, text);
     if (r.status === 404 || r.status === 410) { await this.state.storage.deleteAll(); await this.state.storage.deleteAlarm(); } // suscripción caducada
   }
