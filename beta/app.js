@@ -9,7 +9,7 @@ const SEED = window.FORJA_SEED;
 const MEALS = [['desayuno','Desayuno'],['comida','Comida'],['merienda','Merienda'],['cena','Cena'],['snacks','Snacks']];
 const DOW = ['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado'];
 const DOW_S = ['D','L','M','X','J','V','S'];
-const APPV = '53';
+const APPV = '54';
 const ACT_TYPES = ['Carrera','Caminata','Bici','Fuerza','Natación','HIIT','Senderismo','Otro'];
 
 const fresh = () => ({
@@ -533,6 +533,21 @@ function wuSets(exId, rid, custom) {
 }
 // Descanso tras aproximación: la última antes de las efectivas 1:35, las anteriores 40 s
 function wuRest(it, k) { const n = it.sets.filter(x => x.wu).length, i = it.sets.slice(0, k).filter(x => x.wu).length; return i >= n - 1 ? 95 : 40; }
+// Última vez que hiciste el ejercicio: fecha, cómo contaste el peso (U/S) y las series
+function lastWkOf(exId, skipId) {
+  for (let i = S.workouts.length - 1; i >= 0; i--) {
+    const w = S.workouts[i]; if (w.id === skipId) continue;
+    const it = w.items.find(x => x.exId === exId), sets = it ? it.sets.filter(x => x.done && !x.wu) : [];
+    if (sets.length) return { w, it, sets };
+  }
+  return null;
+}
+function lastTxt(exId, skipId) {
+  const L = lastWkOf(exId, skipId); if (!L) return '<div class="lastwk mute small">Primera vez con este ejercicio: elige U o S.</div>';
+  const m = L.it.m || (L.sets.filter(x => x.m).pop() || {}).m || '';
+  const how = m === 'U' ? '<b class="lwm">U · por lado</b>' : m === 'S' ? '<b class="lwm">S · sumado</b>' : '<b class="lwm none">sin marcar U/S</b>';
+  return `<div class="lastwk small">Última vez (${fmtDate(L.w.date)}): ${how} · <span class="mute">${L.sets.map(x => r1(num(x.w)) + '×' + x.r).join(' · ')} kg</span></div>`;
+}
 // U/S de una serie: lo que marcaste; si no, lo de la serie anterior o lo de la última vez
 // U/S del ejercicio: lo que marcaste hoy; si no, lo de la última vez
 const itM = (it, prev) => it.m || ((prev || []).filter(x => x.m).pop() || {}).m || '';
@@ -593,7 +608,7 @@ function workoutView() {
     <div class="wkbar"><i style="width:${total ? Math.round(sets / total * 100) : 0}%"></i></div></div>
   ${S.showProg === false ? '' : PROG_HTML}
   ${A.note ? `<details class="card small"><summary style="cursor:pointer"><b>Notas de la sesión</b></summary><p style="margin:6px 0 0;white-space:pre-line">${esc(A.note)}</p></details>` : ''}
-  ${A.items.map((it, e) => { const prev = lastSetsOf(it.exId, A.id, A.date); return `<section class="card ex"><div class="row">${exThumb(it.exId, A.date)}<div class="grow"><h3 data-a="exInfo" data-id="${it.exId}">${esc(exOf(it.exId).name)}</h3>${(v => v ? `<div class="varchip">Esta semana: ${esc(v.t)}</div>` : '')(variantOf(it.exId, A.date))}${MACHINE[it.exId] ? `<div class="varchip">${esc(MACHINE[it.exId])}</div>` : ''}${(m => `<div class="wmrow" role="group" aria-label="Cómo cuentas el peso"><span class="mute small">Peso:</span><button class="wm${m === 'U' ? ' on' : ''}" data-a="wmSet" data-e="${e}" data-m="U" aria-pressed="${m === 'U'}"><b>U</b> por lado</button><button class="wm${m === 'S' ? ' on' : ''}" data-a="wmSet" data-e="${e}" data-m="S" aria-pressed="${m === 'S'}"><b>S</b> sumado</button></div>`)(itM(it, prev))}<div class="mute small">${it.reps ? 'Objetivo ' + esc(it.reps) + ' reps · ' : ''}${it.rir ? 'RIR ' + esc(it.rir) + ' · ' : ''}descanso ${restTxt(it.rest || 90)}</div>${progHint(it, prev)}</div><button class="ghost icon" data-a="exMenu" data-e="${e}" aria-label="Opciones">⋯</button></div>
+  ${A.items.map((it, e) => { const prev = lastSetsOf(it.exId, A.id, A.date); return `<section class="card ex"><div class="row">${exThumb(it.exId, A.date)}<div class="grow"><h3 data-a="exInfo" data-id="${it.exId}">${esc(exOf(it.exId).name)}</h3>${(v => v ? `<div class="varchip">Esta semana: ${esc(v.t)}</div>` : '')(variantOf(it.exId, A.date))}${MACHINE[it.exId] ? `<div class="varchip">${esc(MACHINE[it.exId])}</div>` : ''}${(m => `<div class="wmrow" role="group" aria-label="Cómo cuentas el peso"><span class="mute small">Peso:</span><button class="wm${m === 'U' ? ' on' : ''}" data-a="wmSet" data-e="${e}" data-m="U" aria-pressed="${m === 'U'}"><b>U</b> por lado</button><button class="wm${m === 'S' ? ' on' : ''}" data-a="wmSet" data-e="${e}" data-m="S" aria-pressed="${m === 'S'}"><b>S</b> sumado</button></div>`)(itM(it, prev))}${lastTxt(it.exId, A.id)}<div class="mute small">${it.reps ? 'Objetivo ' + esc(it.reps) + ' reps · ' : ''}${it.rir ? 'RIR ' + esc(it.rir) + ' · ' : ''}descanso ${restTxt(it.rest || 90)}</div>${progHint(it, prev)}</div><button class="ghost icon" data-a="exMenu" data-e="${e}" aria-label="Opciones">⋯</button></div>
     ${it.tech ? `<details class="small" style="margin-top:4px"><summary style="cursor:pointer;color:var(--mute)">Técnica</summary><p style="margin:6px 0 0">${esc(it.tech)}</p>${falloHtml(it.exId)}</details>` : ''}
     ${(n => n ? `<p class="small mute" style="margin:6px 0 0">${n === 1 ? 'C1 es de aproximación: no cuenta' : [...Array(n)].map((_, j) => 'C' + (j + 1)).join(', ').replace(/, (C\d)$/, ' y $1') + ' son de aproximación: no cuentan'} como series.</p>` : '')(it.sets.filter(x => x.wu).length)}
     <table class="sets"><thead><tr><th>Serie</th><th>Anterior</th><th>kg${(m => m ? ` <span style="font-weight:400">(${m})</span>` : '')(itM(it, prev))}</th><th>Reps</th><th></th></tr></thead><tbody>
