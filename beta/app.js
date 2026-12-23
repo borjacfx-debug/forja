@@ -9,7 +9,7 @@ const SEED = window.FORJA_SEED;
 const MEALS = [['desayuno','Desayuno'],['comida','Comida'],['merienda','Merienda'],['cena','Cena'],['snacks','Snacks']];
 const DOW = ['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado'];
 const DOW_S = ['D','L','M','X','J','V','S'];
-const APPV = '54';
+const APPV = '55';
 const ACT_TYPES = ['Carrera','Caminata','Bici','Fuerza','Natación','HIIT','Senderismo','Otro'];
 
 const fresh = () => ({
@@ -1397,6 +1397,17 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
 
+// iPhone: al cerrar el teclado a veces deja la barra de abajo y el descanso a media pantalla.
+// Mientras el teclado está abierto los ocultamos y, al cerrarse, los recolocamos a la fuerza.
+(() => { const vv = window.visualViewport; let kb = false;
+  const fix = () => { window.scrollTo(window.scrollX, window.scrollY);
+    document.querySelectorAll('nav.tabs, .timer').forEach(el => { el.style.display = 'none'; void el.offsetHeight; el.style.display = ''; }); };
+  const chk = () => { const open = !!vv && (window.innerHeight - vv.height - vv.offsetTop) > 120;
+    if (open !== kb) { kb = open; document.body.classList.toggle('kb', open); if (!open) { fix(); setTimeout(fix, 250); } } };
+  if (vv) { vv.addEventListener('resize', chk); vv.addEventListener('scroll', chk); }
+  document.addEventListener('focusout', e => { if (e.target.matches?.('input,textarea,select')) setTimeout(() => { if (!document.activeElement?.matches?.('input,textarea,select')) { chk(); fix(); } }, 120); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(fix, 100); });
+})();
 /* Arranque */
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   // Busca versión nueva al abrir y al volver a la app; si la hay, recarga sola (los datos no se tocan)

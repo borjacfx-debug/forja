@@ -1,4 +1,4 @@
-const BETA=self.registration.scope.includes('/beta/'),PFX=BETA?'forja-beta-':'forja-v',CACHE=PFX+'54';
+const BETA=self.registration.scope.includes('/beta/'),PFX=BETA?'forja-beta-':'forja-v',CACHE=PFX+'55';
 const SHELL=['./','./index.html','./styles.css','./app.js','./data.js','./fig3d.js','./manifest.webmanifest','./icons/icon-180.png','./icons/icon-32.png','./icons/icon-192.png','./icons/icon-512.png'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)));self.skipWaiting()});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==CACHE&&k.startsWith(PFX)).map(k=>caches.delete(k)))));self.clients.claim()});

@@ -211,3 +211,4 @@ body{padding-bottom:calc(90px + var(--safe-b))}
 .lastwk{margin:2px 0 4px;line-height:1.35}
 .lastwk .lwm{color:var(--fire)}
 .lastwk .lwm.none{color:var(--mute);font-weight:600}
+body.kb nav.tabs,body.kb .timer{visibility:hidden}
